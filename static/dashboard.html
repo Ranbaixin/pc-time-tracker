@@ -172,6 +172,11 @@ td.process { color: var(--text); font-weight: 500; }
         <option value="recent_30_days">最近 30 天</option>
         <option value="all">全部</option>
       </select>
+      <select id="ai-report-detail" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
+        <option value="concise">简洁</option>
+        <option value="standard" selected>标准</option>
+        <option value="detailed">详细</option>
+      </select>
       <button type="button" onclick="previewAiReport()" style="background:var(--card-bg);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:6px;cursor:pointer">查看发送内容</button>
       <button type="button" id="ai-generate" onclick="generateAiReport()" style="background:var(--accent);color:white;border:none;padding:7px 14px;border-radius:6px;cursor:pointer">生成报告</button>
       <span id="ai-report-status" style="font-size:0.78rem;color:var(--text-secondary)"></span>
@@ -552,10 +557,11 @@ function renderReport(markdown) {
 
 async function loadAiReport() {
   const range = document.getElementById('ai-report-range').value;
+  const detail = document.getElementById('ai-report-detail').value;
   try {
     const [statusRes, reportRes] = await Promise.all([
       fetch(`${API}/ai-report/status`),
-      fetch(`${API}/ai-report?range=${range}`)
+      fetch(`${API}/ai-report?range=${range}&detail=${detail}`)
     ]);
     const status = (await statusRes.json()).data || {};
     const report = (await reportRes.json()).data;
@@ -590,13 +596,14 @@ async function previewAiReport() {
 
 async function generateAiReport() {
   const range = document.getElementById('ai-report-range').value;
+  const detail = document.getElementById('ai-report-detail').value;
   const button = document.getElementById('ai-generate');
   const status = document.getElementById('ai-report-status');
   button.disabled = true; button.textContent = '生成中...'; status.textContent = '正在调用 DeepSeek';
   try {
     const res = await fetch(`${API}/ai-report/generate`, {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({range})
+      body: JSON.stringify({range, detail})
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.detail || '生成失败');

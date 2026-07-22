@@ -54,3 +54,13 @@
 - [ ] Run `python -m ruff check src mcp_server tests`.
 - [ ] Run `python -m pytest -q`.
 - [ ] Restart the local service to apply schema v4 and verify status, preview, cache endpoint and dashboard without generating a billed report.
+
+### Task 6: Report detail levels
+
+**Files:** Modify `src/deepseek_client.py`, `src/database.py`, `src/routes/ai_reports.py`, `static/dashboard.html`; modify related tests.
+
+- [ ] Add failing tests for concise, standard and detailed prompt instructions and 600/1200/2400 token limits.
+- [ ] Add schema v5 `detail_level`, backfill existing reports as `standard`, and rebuild the unique cache index with detail level.
+- [ ] Include `detail` in generation and cache lookup APIs, defaulting to `standard`.
+- [ ] Add the three-option dashboard selector and reload the matching cache when it changes.
+- [ ] Verify migration, API compatibility, dashboard behavior, Ruff and full pytest.

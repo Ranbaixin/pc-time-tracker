@@ -74,3 +74,46 @@ def test_reads_windows_user_environment_when_process_env_missing(monkeypatch):
     monkeypatch.setitem(sys.modules, "winreg", fake)
 
     assert environment_value("DEEPSEEK_API_KEY") == "user-level-key"
+
+
+@pytest.mark.parametrize(
+    ("detail", "max_tokens", "instruction"),
+    [
+        ("concise", 600, "200–350"),
+        ("standard", 1200, "500–900"),
+        ("detailed", 2400, "1200–2000"),
+    ],
+)
+def test_detail_level_controls_prompt_and_output_limit(
+    monkeypatch, detail, max_tokens, instruction
+):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "key")
+    captured = {}
+
+    def handler(request):
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    generate_report({}, detail_level=detail, client=client)
+
+    assert captured["max_tokens"] == max_tokens
+    assert instruction in captured["messages"][0]["content"]
+
+
+def test_detailed_prompt_has_no_shared_concise_constraints(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "key")
+    captured = {}
+
+    def handler(request):
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generate_report({}, detail_level="detailed", client=client)
+
+    prompt = captured["messages"][0]["content"]
+    assert "简短报告" not in prompt
+    assert "1至3条" not in prompt
+    assert "最多5条建议" in prompt
