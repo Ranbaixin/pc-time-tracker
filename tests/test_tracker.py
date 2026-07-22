@@ -107,18 +107,24 @@ def test_empty_title_is_skipped_when_configured(tmp_path, fake_clock):
     assert rows() == []
 
 
-def test_restart_closes_stale_open_activity_before_starting_new_one(tmp_path, fake_clock):
+def test_restart_recovers_open_activity_at_persisted_heartbeat(tmp_path, fake_clock):
     engine, windows, session_id = make_engine(tmp_path, fake_clock)
     with get_db().connect() as conn:
+        conn.execute(
+            "UPDATE sessions SET last_poll_time = '2026-07-13 09:30:00' WHERE id = ?",
+            (session_id,),
+        )
         conn.execute(
             """INSERT INTO window_activity(session_id, process_name, window_title,
                start_time, source) VALUES (?, 'old.exe', 'old', '2026-07-13 09:00:00', 'desktop')""",
             (session_id,),
         )
 
-    engine._poll_once(session_id)
+    engine._recover_stale_activity(session_id)
 
     saved = rows()
-    assert saved[0]["end_time"] == "2026-07-13 10:00:00"
-    assert saved[1]["process_name"] == "Code.exe"
-    assert saved[1]["end_time"] is None
+    assert saved[0]["end_time"] == "2026-07-13 09:30:00"
+    assert saved[0]["duration_seconds"] == 1800
+    assert saved[1]["process_name"] == "[System Sleep]"
+    assert saved[1]["start_time"] == "2026-07-13 09:30:00"
+    assert saved[1]["end_time"] == "2026-07-13 10:00:00"

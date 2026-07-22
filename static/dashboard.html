@@ -162,10 +162,25 @@ td.process { color: var(--text); font-weight: 500; }
     </div>
   </div>
 
-  <!-- Keywords -->
-  <div class="chart-box" style="margin-bottom:24px">
-    <h3>今日关键词</h3>
-    <div id="keywords-cloud" style="display:flex;flex-wrap:wrap;gap:8px;padding:8px 0;min-height:40px;align-items:center;justify-content:center;color:var(--text-secondary);font-size:0.85rem">--</div>
+  <!-- AI Usage Report -->
+  <div class="chart-box" id="ai-report-card" style="margin-bottom:24px">
+    <h3>AI 使用报告 <span id="ai-report-meta" style="font-size:0.72rem;font-weight:400"></span></h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <select id="ai-report-range" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
+        <option value="today">今日</option>
+        <option value="recent_7_days">最近 7 天</option>
+        <option value="recent_30_days">最近 30 天</option>
+        <option value="all">全部</option>
+      </select>
+      <button type="button" onclick="previewAiReport()" style="background:var(--card-bg);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:6px;cursor:pointer">查看发送内容</button>
+      <button type="button" id="ai-generate" onclick="generateAiReport()" style="background:var(--accent);color:white;border:none;padding:7px 14px;border-radius:6px;cursor:pointer">生成报告</button>
+      <span id="ai-report-status" style="font-size:0.78rem;color:var(--text-secondary)"></span>
+    </div>
+    <div id="ai-report-content" style="min-height:70px;line-height:1.65;color:var(--text-secondary)">尚未生成报告。</div>
+    <details id="ai-preview" style="display:none;margin-top:12px">
+      <summary style="cursor:pointer;color:var(--accent)">实际发送给 AI 的清洗数据</summary>
+      <pre id="ai-preview-content" style="white-space:pre-wrap;overflow:auto;max-height:360px;background:var(--bg);padding:12px;border-radius:8px;margin-top:8px;font-size:0.75rem"></pre>
+    </details>
   </div>
 
   <!-- Recent Activity -->
@@ -524,20 +539,72 @@ async function loadSites() {
   } catch(e) { console.error('sites', e); }
 }
 
-async function loadKeywords() {
+function renderReport(markdown) {
+  const safe = escapeHtml(markdown || '');
+  return safe
+    .replace(/^### (.+)$/gm, '<h4 style="margin-top:12px;color:var(--text)">$1</h4>')
+    .replace(/^## (.+)$/gm, '<h3 style="margin-top:14px;color:var(--text)">$1</h3>')
+    .replace(/^# (.+)$/gm, '<h2 style="margin-top:14px;color:var(--text)">$1</h2>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--text)">$1</strong>')
+    .replace(/^[-*] (.+)$/gm, '• $1')
+    .replace(/\n/g, '<br>');
+}
+
+async function loadAiReport() {
+  const range = document.getElementById('ai-report-range').value;
   try {
-    const res = await fetch(`${API}/stats/keywords?days=1&limit=30`);
+    const [statusRes, reportRes] = await Promise.all([
+      fetch(`${API}/ai-report/status`),
+      fetch(`${API}/ai-report?range=${range}`)
+    ]);
+    const status = (await statusRes.json()).data || {};
+    const report = (await reportRes.json()).data;
+    document.getElementById('ai-generate').disabled = !status.available;
+    document.getElementById('ai-report-status').textContent = status.available
+      ? `模型：${status.model}` : '未配置 DEEPSEEK_API_KEY';
+    document.getElementById('ai-preview').style.display = 'none';
+    if (report) {
+      document.getElementById('ai-report-content').innerHTML = renderReport(report.report_markdown);
+      document.getElementById('ai-report-meta').textContent = `· ${report.generated_at}`;
+    } else {
+      document.getElementById('ai-report-content').textContent = '此范围尚未生成报告。';
+      document.getElementById('ai-report-meta').textContent = '';
+    }
+  } catch(e) {
+    document.getElementById('ai-report-status').textContent = '报告状态读取失败';
+  }
+}
+
+async function previewAiReport() {
+  const range = document.getElementById('ai-report-range').value;
+  const details = document.getElementById('ai-preview');
+  const output = document.getElementById('ai-preview-content');
+  details.style.display = 'block'; details.open = true; output.textContent = '正在准备预览...';
+  try {
+    const res = await fetch(`${API}/ai-report/preview?range=${range}`);
     const json = await res.json();
-    const kws = json.data?.keywords || [];
-    const el = document.getElementById('keywords-cloud');
-    if (kws.length === 0) { el.textContent = '--'; return; }
-    const max = kws[0]?.count || 1;
-    el.innerHTML = kws.map(k => {
-      const size = 0.7 + (k.count / max) * 1.0;
-      const alpha = 0.4 + (k.count / max) * 0.6;
-      return '<span style="font-size:' + size.toFixed(1) + 'rem;opacity:' + alpha.toFixed(2) + ';background:var(--accent-light);padding:2px 8px;border-radius:12px;color:var(--accent)">' + escapeHtml(k.word) + '</span>';
-    }).join('');
-  } catch(e) { console.error('keywords', e); }
+    if (!res.ok) throw new Error(json.detail || '预览失败');
+    output.textContent = JSON.stringify(json.data, null, 2);
+  } catch(e) { output.textContent = e.message; }
+}
+
+async function generateAiReport() {
+  const range = document.getElementById('ai-report-range').value;
+  const button = document.getElementById('ai-generate');
+  const status = document.getElementById('ai-report-status');
+  button.disabled = true; button.textContent = '生成中...'; status.textContent = '正在调用 DeepSeek';
+  try {
+    const res = await fetch(`${API}/ai-report/generate`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({range})
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.detail || '生成失败');
+    document.getElementById('ai-report-content').innerHTML = renderReport(json.data.report_markdown);
+    document.getElementById('ai-report-meta').textContent = `· ${json.data.generated_at}`;
+    status.textContent = json.data.cached ? '已使用相同数据的缓存' : '生成完成';
+  } catch(e) { status.textContent = e.message; }
+  finally { button.disabled = false; button.textContent = '生成报告'; }
 }
 
 // ---- Initialize ----
@@ -554,11 +621,11 @@ function init() {
   loadBrowserIntegration();
   loadCategories();
   loadSites();
-  loadKeywords();
+  loadAiReport();
 
   // Live updates
   setInterval(() => { updateClock(); loadCurrentSession(); loadStatus(); }, 5000);
-  setInterval(() => { loadSummary(); loadDaily(); loadTimeline(); loadRecent(); loadCategories(); loadSites(); loadKeywords(); }, 60000);
+  setInterval(() => { loadSummary(); loadDaily(); loadTimeline(); loadRecent(); loadCategories(); loadSites(); }, 60000);
   updateClock();
 }
 

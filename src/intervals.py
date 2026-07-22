@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import heapq
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Iterable, Mapping
@@ -169,13 +170,25 @@ def normalize_activity(
         boundaries.add(min(range_end, item.end or effective_now))
     ordered = sorted(boundaries)
     result: list[NormalizedSlice] = []
+    by_start = sorted(candidates, key=lambda item: (item.start, item.id))
+    active: list[tuple[int, float, int, ActivityInterval]] = []
+    candidate_index = 0
     for start, end in zip(ordered, ordered[1:], strict=False):
         if start >= end:
             continue
-        active = [x for x in candidates if x.start < end and (x.end or effective_now) > start]
+        while candidate_index < len(by_start) and by_start[candidate_index].start < end:
+            item = by_start[candidate_index]
+            rank, item_start, item_id = _priority(item)
+            heapq.heappush(
+                active,
+                (-rank, -item_start.timestamp(), -item_id, item),
+            )
+            candidate_index += 1
+        while active and (active[0][3].end or effective_now) <= start:
+            heapq.heappop(active)
         if not active:
             continue
-        winner = max(active, key=_priority)
+        winner = active[0][3]
         result.append(_to_slice(winner, start, end))
     return _merge_adjacent(result)
 

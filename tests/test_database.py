@@ -83,8 +83,13 @@ def test_schema_migrations_are_idempotent_and_non_destructive(tmp_path: Path):
     db.init_schema()
 
     with db.connect() as conn:
-        assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 2
+        assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 4
         assert conn.execute("SELECT COUNT(*) FROM window_activity").fetchone()[0] == 1
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+        assert "last_poll_time" in columns
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_reports'"
+        ).fetchone()
 
 
 def test_schema_rejects_two_open_timeline_rows(tmp_path: Path):

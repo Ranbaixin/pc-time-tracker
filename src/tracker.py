@@ -345,6 +345,7 @@ class TrackerEngine:
         # Ensure we have an active session
         session = self.session_mgr.ensure_session()
         self.state.update(current_session_id=session["id"])
+        self._recover_stale_activity(session["id"])
 
         logger.info(f"Tracker loop started. Mode={self.config.tracker.tracking_mode}")
 
@@ -397,7 +398,7 @@ class TrackerEngine:
                 self._previous_title = None
                 self._idle_since = idle_start.strftime(TIME_FORMAT)
             self._previous_idle_ticks = idle_ticks
-            self._mark_poll(now)
+            self._mark_poll(session_id, now)
             return
 
         if self._idle_active:
@@ -413,7 +414,7 @@ class TrackerEngine:
                 self.activity_recorder.close_at(now)
                 self._previous_process = None
                 self._previous_title = None
-                self._mark_poll(now)
+                self._mark_poll(session_id, now)
                 return
             title = "[No Title]"
         pid = self.windows.get_window_process_id(hwnd)
@@ -436,16 +437,77 @@ class TrackerEngine:
             idle_ticks < tracker_cfg.poll_interval_seconds * 1000
         ):
             self.activity_recorder.increment_interaction()
-        self._mark_poll(now)
+        self._mark_poll(session_id, now)
 
-    def _mark_poll(self, now: datetime):
+    def _mark_poll(self, session_id: int, now: datetime):
         self._last_poll_wall_time = now
         self._last_poll_monotonic = self.clock.monotonic()
+        with get_db().connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET last_poll_time = ? WHERE id = ?",
+                (now.strftime(TIME_FORMAT), session_id),
+            )
         snapshot = self.state.snapshot()
         self.state.update(
             last_poll_time=now.strftime(TIME_FORMAT),
             total_polls=snapshot["total_polls"] + 1,
         )
+
+    def _recover_stale_activity(self, session_id: int) -> None:
+        """Close a pre-start open row at the persisted heartbeat.
+
+        The remaining offline interval is system sleep, never foreground use.
+        """
+        now = self.clock.now()
+        db = get_db()
+        with db.connect() as conn:
+            activity = conn.execute(
+                """SELECT id, start_time FROM window_activity
+                   WHERE session_id = ? AND end_time IS NULL
+                     AND COALESCE(source, 'desktop') IN ('desktop', 'system')
+                   ORDER BY id DESC LIMIT 1""",
+                (session_id,),
+            ).fetchone()
+            if activity is None:
+                return
+
+            session = conn.execute(
+                "SELECT last_poll_time FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            started_at = datetime.strptime(activity["start_time"], TIME_FORMAT)
+            heartbeat = None
+            if session and session["last_poll_time"]:
+                heartbeat = datetime.strptime(session["last_poll_time"], TIME_FORMAT)
+            if heartbeat is None:
+                heartbeat = started_at + timedelta(
+                    seconds=self.config.tracker.poll_interval_seconds
+                )
+            ended_at = max(started_at, min(heartbeat, now))
+            ended_text = ended_at.strftime(TIME_FORMAT)
+            conn.execute(
+                """UPDATE window_activity SET end_time = ?, duration_seconds =
+                       CAST(strftime('%s', ?) - strftime('%s', start_time) AS INTEGER)
+                   WHERE id = ? AND end_time IS NULL""",
+                (ended_text, ended_text, activity["id"]),
+            )
+
+            threshold = (
+                self.config.tracker.poll_interval_seconds
+                * self.config.tracker.sleep_gap_threshold_multiplier
+            )
+            if (now - ended_at).total_seconds() > threshold:
+                now_text = now.strftime(TIME_FORMAT)
+                conn.execute(
+                    """INSERT INTO window_activity
+                       (session_id, window_title, process_name, start_time, end_time,
+                        duration_seconds, tracking_mode, source)
+                       VALUES (?, 'Recovered offline gap', '[System Sleep]', ?, ?,
+                         CAST(strftime('%s', ?) - strftime('%s', ?) AS INTEGER), ?, 'system')""",
+                    (
+                        session_id, ended_text, now_text, now_text, ended_text,
+                        self.config.tracker.tracking_mode,
+                    ),
+                )
 
     def _detect_sleep(self, session_id: int | None = None) -> bool:
         """Detect if the system went to sleep since the last poll.

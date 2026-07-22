@@ -24,6 +24,7 @@ from .routes import (
     system,
     browser_activity,
     classifications,
+    ai_reports,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(system.backup_router, prefix="/api/v1")
     app.include_router(browser_activity.router, prefix="/api/v1")
     app.include_router(classifications.router, prefix="/api/v1")
+    app.include_router(ai_reports.router, prefix="/api/v1")
     app.include_router(system.browser_router, prefix="/api/v1")
 
     # Dashboard route
