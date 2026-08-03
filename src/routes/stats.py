@@ -146,14 +146,21 @@ def get_categories(date: str = Query(default="today")):
 
 
 @router.get("/sites")
-def get_sites(date: str = Query(default="today"), limit: int = Query(default=20, ge=1, le=100)):
-    date = _resolve_date(date)
-    start, end = day_bounds(date)
+def get_sites(
+    date: str = Query(default="today"),
+    date_from: str = Query(default=None),
+    date_to: str = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    if not (date_from and date_to):
+        date_from = date_to = _resolve_date(date)
+    start = datetime.strptime(date_from, "%Y-%m-%d")
+    end = datetime.strptime(date_to, "%Y-%m-%d") + timedelta(days=1)
     items = _active(browser_timeline(start, end))
     totals, ids = _group_seconds(items, "site_name")
     all_seconds = sum(totals.values())
     ordered = sorted(totals.items(), key=lambda x: (-x[1], x[0]))[:limit]
-    return {"data": {"date": date, "sites": [
+    return {"data": {"date": date_from, "date_to": date_to, "sites": [
         {"name": name, "total_seconds": seconds,
          "percentage": round(seconds / all_seconds * 100, 1) if all_seconds else 0,
          "visits": len(ids[name])}

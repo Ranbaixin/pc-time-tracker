@@ -146,7 +146,10 @@ td.process { color: var(--text); font-weight: 500; }
     </div>
     <div class="chart-box">
       <h3>应用占比 <select id="pie-range-select" onchange="onPieRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
-      <canvas id="chart-pie"></canvas>
+      <div style="position:relative">
+        <canvas id="chart-pie"></canvas>
+        <div id="pie-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--text-secondary);font-size:0.85rem;pointer-events:none;">暂无数据</div>
+      </div>
     </div>
   </div>
 
@@ -163,7 +166,7 @@ td.process { color: var(--text); font-weight: 500; }
       <canvas id="chart-categories"></canvas>
     </div>
     <div class="chart-box">
-      <h3>访问站点</h3>
+      <h3>访问站点 <select id="sites-range-select" onchange="onSitesRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
       <canvas id="chart-sites"></canvas>
     </div>
   </div>
@@ -253,6 +256,7 @@ function updateClock() {
 let weeklyChart, pieChart, timelineChart, categoryChart, sitesChart, dayDetailChart;
 let currentDays = 7;
 let currentPieRange = 'today'; // 应用占比饼图范围:today | 7 | 30 | all
+let currentSitesRange = 'today'; // 访问站点范围:today | 7 | 30 | all
 let currentTimelineDate = 'today';
 
 function initCharts() {
@@ -340,23 +344,32 @@ function localDateStr(d) {
   return `${y}-${m}-${day}`;
 }
 
+// 按范围计算 date_from/date_to(本地时区)
+function rangeDates(range) {
+  const today = localDateStr(new Date());
+  if (range === 'all') return { from: '2000-01-01', to: today }; // 早于库内最早记录,即全量
+  const days = range === '30' ? 29 : (range === '7' ? 6 : 0);
+  if (days === 0) return { from: today, to: today };
+  const d = new Date(); d.setDate(d.getDate() - days);
+  return { from: localDateStr(d), to: today };
+}
+
 // 应用占比饼图:按范围从 /stats/processes 拉取聚合数据
 async function loadPie() {
   try {
-    const today = localDateStr(new Date());
-    let from;
-    if (currentPieRange === 'all') {
-      from = '2000-01-01'; // 早于库内最早记录,即全量
-    } else if (currentPieRange === '30') {
-      const d = new Date(); d.setDate(d.getDate() - 29); from = localDateStr(d);
-    } else if (currentPieRange === '7') {
-      const d = new Date(); d.setDate(d.getDate() - 6); from = localDateStr(d);
-    } else {
-      from = today;
-    }
-    const res = await fetch(`${API}/stats/processes?date_from=${from}&date_to=${today}&limit=10`);
+    const { from, to } = rangeDates(currentPieRange);
+    const res = await fetch(`${API}/stats/processes?date_from=${from}&date_to=${to}&limit=10`);
     const json = await res.json();
     const procs = json.data?.processes || [];
+    const emptyEl = document.getElementById('pie-empty');
+    if (procs.length === 0) {
+      pieChart.data.labels = [];
+      pieChart.data.datasets[0].data = [];
+      pieChart.update();
+      if (emptyEl) emptyEl.style.display = 'flex'; // 无数据空态
+      return;
+    }
+    if (emptyEl) emptyEl.style.display = 'none';
     pieChart.data.labels = procs.map(p => p.process_name.replace('.exe',''));
     pieChart.data.datasets[0].data = procs.map(p => p.total_seconds);
     pieChart.update();
@@ -586,13 +599,19 @@ async function loadCategories() {
 
 async function loadSites() {
   try {
-    const res = await fetch(`${API}/stats/sites?date=today&limit=8`);
+    const { from, to } = rangeDates(currentSitesRange);
+    const res = await fetch(`${API}/stats/sites?date_from=${from}&date_to=${to}&limit=8`);
     const json = await res.json();
     const sites = json.data?.sites || [];
     sitesChart.data.labels = sites.map(s => s.name);
     sitesChart.data.datasets[0].data = sites.map(s => s.total_seconds);
     sitesChart.update();
   } catch(e) { console.error('sites', e); }
+}
+
+function onSitesRangeChange() {
+  currentSitesRange = document.getElementById('sites-range-select').value;
+  loadSites();
 }
 
 function renderReport(markdown) {
