@@ -79,6 +79,8 @@ class ActivityClassifier:
         "wegame.exe":                        ("游戏", "游戏平台"),
         # System / Utility
         "System Idle Process":               ("系统", "空闲"),
+        "[System Idle]":                     ("系统", "空闲"),
+        "[System Sleep]":                    ("系统", "休眠"),
         "VoiceAccess.exe":                   ("系统", "语音控制"),
         "SearchHost.exe":                    ("系统", "搜索"),
         "ApplicationFrameHost.exe":          ("系统", "UWP框架"),
@@ -122,6 +124,46 @@ class ActivityClassifier:
         "LockApp.exe":           ("系统", "锁屏"),
         "ShellHost.exe":         ("系统", "系统界面"),
         "StartMenuExperienceHost.exe": ("系统", "开始菜单"),
+        # AI
+        "ChatGPT.exe":           ("AI", "AI对话"),
+        "Codex.exe":             ("AI", "AI编程"),
+        "LM Studio.exe":         ("AI", "本地模型"),
+        # System / File & Remote
+        "explorer.exe":          ("系统", "文件管理"),
+        "ToDesk.exe":            ("系统", "远程控制"),
+        "AnyDesk.exe":           ("系统", "远程控制"),
+        "rustdesk.exe":          ("系统", "远程控制"),
+        "dwm.exe":               ("系统", "系统界面"),
+        "ShellExperienceHost.exe": ("系统", "系统界面"),
+        "PickerHost.exe":        ("系统", "系统界面"),
+        "LenovoTray.exe":        ("系统", "硬件管理"),
+        "LegionZone.exe":        ("系统", "硬件管理"),
+        "iNode Client.exe":      ("系统", "网络"),
+        "ssclient.exe":          ("系统", "网络"),
+        "宝冶钢构VPNv1.1.exe":    ("系统", "网络"),
+        # Games
+        "cs2.exe":               ("游戏", "CS2"),
+        "Overcooked.exe":        ("游戏", "独立游戏"),
+        "javaw.exe":             ("游戏", "Java游戏"),
+        "完美世界竞技平台.exe":     ("游戏", "游戏平台"),
+        "启动游戏.exe":            ("游戏", "游戏平台"),
+        "Plain Craft Launcher 2.exe": ("游戏", "启动器"),
+        # Creation / CAD & CAM
+        "SLDWORKS.exe":          ("创作", "CAD"),
+        "sldIM.exe":             ("创作", "CAD"),
+        "SOLIDWORKSElectrical.exe": ("创作", "CAD"),
+        "sldBgDwld.exe":         ("创作", "CAD"),
+        "SinoCAM.exe":           ("创作", "CAM"),
+        "SANestLS.exe":          ("创作", "CAM"),
+        "SinoCAM V23.0-SETUP-x64.exe": ("创作", "CAM"),
+        # Productivity / Tools
+        "Notepad.exe":           ("生产力", "编辑器"),
+        "Docker Desktop.exe":    ("开发", "容器"),
+        "wemeetapp.exe":         ("社交", "会议"),
+        "WeChatDataAnalysis.exe": ("社交", "数据工具"),
+        "quark.exe":             ("浏览", "浏览器"),
+        "7zFM.exe":              ("生产力", "压缩工具"),
+        "7zG.exe":               ("生产力", "压缩工具"),
     }
 
     # ── File-type suffix map (Chinese-safe: use endswith, no \\b) ────────

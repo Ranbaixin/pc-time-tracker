@@ -18,6 +18,55 @@ def stamp(value):
     return value.strftime(TIME_FORMAT)
 
 
+def parse_sample_time(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, TIME_FORMAT)
+    except (TypeError, ValueError):
+        return None
+
+
+def sample_cutoff(now, sample, session_end=None):
+    """A missing or future sample cannot establish a duration."""
+    evidence = parse_sample_time(sample)
+    end = parse_sample_time(session_end)
+    return min(evidence, end or now) if evidence is not None and evidence <= now else None
+
+
+def session_sample(conn, session_id):
+    row = conn.execute(
+        """SELECT s.start_time, s.end_time,
+                  COALESCE((SELECT last_success_at FROM collection_periods
+                            WHERE session_id = s.id ORDER BY id DESC LIMIT 1),
+                           s.last_poll_time) AS sample
+           FROM sessions s WHERE s.id = ?""", (session_id,),
+    ).fetchone()
+    return row
+
+
+def settle_open_activities(conn, session_id, now):
+    """Close every open desktop/system activity at the last available evidence."""
+    session = session_sample(conn, session_id)
+    if session is None:
+        return now
+    end = sample_cutoff(now, session["sample"], session["end_time"])
+    for row in conn.execute(
+        """SELECT id,start_time FROM window_activity WHERE session_id = ?
+           AND end_time IS NULL AND COALESCE(source,'desktop') IN ('desktop','system')""",
+        (session_id,),
+    ).fetchall():
+        start = parse_sample_time(row["start_time"])
+        if start is not None:
+            cutoff = max(start, end or start)
+            conn.execute(
+                "UPDATE window_activity SET end_time=?,duration_seconds=? WHERE id=?",
+                (stamp(cutoff), int((cutoff - start).total_seconds()), row["id"]),
+            )
+    start = parse_sample_time(session["start_time"]) or now
+    return max(start, end or start)
+
+
 class CollectionRecorder:
     """One instance per engine lifetime; never join coverage across restarts."""
 
@@ -44,7 +93,7 @@ class CollectionRecorder:
                 # on recovery. The persisted timestamp still expires normally.
                 logger.exception("Could not persist collection interruption")
 
-    def record(self, now, session_id, observation, tolerance):
+    def record(self, now, session_id, observation, tolerance, *, write_activity=None):
         monotonic = self.clock.monotonic()
         continuous = (
             self.period_id is not None
@@ -54,6 +103,13 @@ class CollectionRecorder:
             and 0 <= monotonic - self.last_monotonic <= tolerance
         )
         with get_db().connect() as conn:
+            if write_activity is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                if not conn.execute(
+                    "SELECT 1 FROM sessions WHERE id = ? AND is_active = 1", (session_id,)
+                ).fetchone():
+                    raise sqlite3.OperationalError("Tracking session was closed")
+                write_activity(conn)
             if continuous:
                 conn.execute(
                     """UPDATE collection_periods SET last_success_at = ?, observation = ?
@@ -67,6 +123,7 @@ class CollectionRecorder:
                        VALUES (?, ?, ?, ?, ?)""",
                     (session_id, stamp(now), stamp(now), observation, tolerance),
                 ).lastrowid
+            conn.execute("UPDATE sessions SET last_poll_time = ? WHERE id = ?", (stamp(now), session_id))
         # Advance in-memory state only after commit succeeds.
         self.period_id = period_id
         self.last_time = now
@@ -104,17 +161,19 @@ def _coverage(rows, start, end):
     }
 
 
-def get_collection_quality(now=None):
+def get_collection_quality(now=None, *, windows=None):
     """Read persisted evidence; an API read must never refresh collection time."""
     now = (now or datetime.now()).replace(microsecond=0)
     today = now.replace(hour=0, minute=0, second=0)
     week = today - timedelta(days=6)
+    windows = windows if windows is not None else {"today": (today, now), "last_7_days": (week, now)}
+    first = min(start for start, _ in windows.values())
     with get_db().connect() as conn:
         conn.execute("BEGIN")
         latest = conn.execute("SELECT * FROM collection_periods ORDER BY id DESC LIMIT 1").fetchone()
         rows = conn.execute(
             """SELECT * FROM collection_periods WHERE last_success_at >= ?
-               AND started_at <= ? ORDER BY started_at, id""", (stamp(week), stamp(now)),
+               AND started_at <= ? ORDER BY started_at, id""", (stamp(first), stamp(now)),
         ).fetchall()
         # Historical activity bounds are informational, never collection evidence.
         bounds = conn.execute(
@@ -152,5 +211,6 @@ def get_collection_quality(now=None):
         "freshness_threshold_seconds": latest["tolerance_seconds"] if latest else None,
         "stale_after_seconds": STALE_AFTER_SECONDS,
         "activity_record_bounds": {"oldest": bounds[0], "latest": bounds[1]},
-        "coverage": {"today": _coverage(rows, today, now), "last_7_days": _coverage(rows, week, now)},
+        "coverage": {key: _coverage(rows, start, min(end, now))
+                     for key, (start, end) in windows.items()},
     }

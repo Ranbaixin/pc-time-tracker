@@ -43,25 +43,39 @@ def cmd_track(args):
     from .database import init_db
     from .tracker import TrackerEngine
     from .logging_setup import configure_logging
+    from .runtime_status import RUNTIME_FILE, mark_runtime_running, mark_runtime_stopped
 
     config = load_config()
     configure_logging(config, base_dir=PROJECT_DIR)
-    init_db(config.database.path)
+    init_db(str(PROJECT_DIR / config.database.path))
 
     tracker = TrackerEngine(config)
     tracker.start()
+    runtime_path = PROJECT_DIR / RUNTIME_FILE
+    mark_runtime_running(
+        runtime_path,
+        project_dir=PROJECT_DIR,
+        port=config.server.port,
+        mode="track",
+    )
 
     print(f"\n  Tracker running (mode: {config.tracker.tracking_mode})")
     print(f"  Poll interval: {config.tracker.poll_interval_seconds}s")
     print("  Press Ctrl+C to stop\n")
 
+    reason = "graceful"
     try:
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
         print("\n  Stopping tracker...")
+    except BaseException:
+        reason = "error"
+        raise
+    finally:
         tracker.stop()
-        print("  Done.")
+        mark_runtime_stopped(runtime_path, reason=reason)
+    print("  Done.")
 
 
 def cmd_serve(args):
@@ -70,21 +84,22 @@ def cmd_serve(args):
     from .config import load_config
     from .database import init_db
     from .logging_setup import configure_logging
+    from .runtime_status import RUNTIME_FILE, mark_runtime_running, mark_runtime_stopped
+    from .version import __version__
 
     config = load_config()
     configure_logging(config, base_dir=PROJECT_DIR)
-    init_db(config.database.path)
+    init_db(str(PROJECT_DIR / config.database.path))
 
     # Create a minimal app without tracker lifespan
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import HTMLResponse
-    from .routes import sessions, activity, stats, agent, config_routes, system, browser_activity, classifications
-    from .dashboard import get_dashboard_html
+    from .routes import sessions, activity, stats, agent, config_routes, system, browser_activity, classifications, ai_reports
+    from .dashboard import dashboard_router
 
     app = FastAPI(
         title="PC Time Tracker (serve-only)",
-        version="1.0.0",
+        version=__version__,
         docs_url="/docs" if config.server.enable_swagger else None,
     )
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
@@ -99,20 +114,33 @@ def cmd_serve(args):
     app.include_router(system.backup_router, prefix="/api/v1")
     app.include_router(browser_activity.router, prefix="/api/v1")
     app.include_router(classifications.router, prefix="/api/v1")
+    app.include_router(ai_reports.router, prefix="/api/v1")
     app.include_router(system.browser_router, prefix="/api/v1")
 
     if config.server.enable_dashboard:
-        @app.get("/", response_class=HTMLResponse)
-        async def dashboard():
-            return get_dashboard_html()
+        app.include_router(dashboard_router)
 
     print("\n  API server only (no tracking)")
     print(f"  Dashboard: http://{config.server.host}:{config.server.port}")
     print(f"  API Docs:  http://{config.server.host}:{config.server.port}/docs")
     print("  Press Ctrl+C to stop\n")
 
-    uvicorn.run(app, host=config.server.host, port=config.server.port,
-                log_level=config.logging.level.lower())
+    runtime_path = PROJECT_DIR / RUNTIME_FILE
+    mark_runtime_running(
+        runtime_path,
+        project_dir=PROJECT_DIR,
+        port=config.server.port,
+        mode="serve",
+    )
+    reason = "graceful"
+    try:
+        uvicorn.run(app, host=config.server.host, port=config.server.port,
+                    log_level=config.logging.level.lower())
+    except BaseException:
+        reason = "error"
+        raise
+    finally:
+        mark_runtime_stopped(runtime_path, reason=reason)
 
 
 def cmd_stats(args):
@@ -121,9 +149,10 @@ def cmd_stats(args):
     from .database import init_db, get_db
 
     config = load_config()
-    init_db(config.database.path)
+    init_db(str(PROJECT_DIR / config.database.path))
     today = datetime.now().strftime("%Y-%m-%d")
     from .routes.stats import get_summary
+    from .durations import format_duration
 
     summary = get_summary(today)["data"]
     total = summary["total_seconds"]
@@ -137,21 +166,15 @@ def cmd_stats(args):
             "SELECT * FROM sessions ORDER BY id DESC LIMIT 5"
         ).fetchall()
 
-    th = total // 3600
-    tm = (total % 3600) // 60
-
     print(f"\n  === PC Time Tracker — {today} ===\n")
-    print(f"  活跃时间: {th}h {tm}min")
-    if idle > 0:
-        ih = idle // 3600
-        im = (idle % 3600) // 60
-        print(f"  空闲时间: {ih}h {im}min")
+    print(f"  已记录活跃时间: {format_duration(total)}")
+    print(f"  已记录空闲时间: {format_duration(idle)}")
 
     print("\n  Top 应用:")
-    for i, t in enumerate(top, 1):
-        h = t["total_seconds"] // 3600
-        m = (t["total_seconds"] % 3600) // 60
-        print(f"    {i}. {t['process_name']:<20s} {h}h {m}min ({t['percentage']}%)  — {t['window_count']} 次切换")
+    for i, app in enumerate(top, 1):
+        duration = format_duration(app["total_seconds"])
+        print(f"    {i}. {app['process_name']:<20s} {duration} "
+              f"({app['percentage']}%)  — {app['window_count']} 条活动")
 
     print("\n  最近会话:")
     for s in sessions:
@@ -168,6 +191,23 @@ def cmd_config(args):
 
     config = load_config()
     print(json.dumps(config.model_dump(), indent=2, ensure_ascii=False))
+
+
+def cmd_status(args):
+    """Print service diagnostics without changing runtime or database state."""
+    from .config import load_config
+    from .runtime_status import collect_offline_status
+
+    status = collect_offline_status(load_config(), PROJECT_DIR)
+    print("\n  === PC Time Tracker status ===")
+    print(f"  service: {status['service_status']}")
+    print(f"  process id: {status['process_id'] or '-'}")
+    print(f"  port reachable: {status['port_reachable']}")
+    print(f"  autostart: {status['autostart_enabled']}")
+    print(f"  last heartbeat: {status['last_poll_time'] or '-'}")
+    print(f"  heartbeat stale: {status['heartbeat_stale']}")
+    print(f"  schema version: {status['schema_version'] or '-'}")
+    print(f"  last launcher exit code: {status['latest_launcher_exit_code']}")
 
 
 def cmd_backup(args):
@@ -223,6 +263,13 @@ def main():
         description="PC Time Tracker — Windows 电脑使用时间追踪",
         prog="python -m src.main",
     )
+    from .version import __version__
+
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"PC Time Tracker {__version__}",
+    )
     sub = parser.add_subparsers(dest="command", help="命令")
 
     sub.add_parser("run", help="启动追踪 + API（主模式）")
@@ -234,6 +281,8 @@ def main():
     sub.add_parser("stats", help="终端快速统计")
 
     sub.add_parser("config", help="查看当前配置")
+
+    sub.add_parser("status", help="离线检查服务、自启动和数据库心跳")
 
     sub.add_parser("backup", help="手动备份数据库")
 
@@ -254,6 +303,7 @@ def main():
         "serve": cmd_serve,
         "stats": cmd_stats,
         "config": cmd_config,
+        "status": cmd_status,
         "backup": cmd_backup,
         "install": cmd_install,
         "uninstall": cmd_uninstall,

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PC Time Tracker</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="/assets/chart.umd.js"></script>
 <style>
 :root {
   --bg: #f5f5f5;
@@ -78,6 +78,12 @@ td.process { color: var(--text); font-weight: 500; }
 .modal-box h3 { margin-bottom:12px; }
 .modal-close { position:absolute; top:8px; right:12px; background:none; border:none; font-size:1.2rem; cursor:pointer; color:var(--text-secondary); }
 
+/* Chat (inline below report) */
+.chat-msg { margin-bottom:10px; padding:8px 12px; border-radius:10px; font-size:0.88rem; line-height:1.55; max-width:90%; word-break:break-word; }
+.chat-msg.user { background:var(--accent-light); color:var(--text); margin-left:auto; text-align:right; border-bottom-right-radius:3px; }
+.chat-msg.assistant { background:var(--bg); color:var(--text); margin-right:auto; border-bottom-left-radius:3px; }
+.chat-empty { text-align:center; padding:20px; color:var(--text-secondary); font-size:0.85rem; }
+
 </style>
 </head>
 <body>
@@ -132,6 +138,8 @@ td.process { color: var(--text); font-weight: 500; }
     </div>
   </div>
 
+  <p id="chart-unavailable" hidden role="status">图表资源加载失败。摘要、活动记录和报告仍可查看。</p>
+
   <!-- Charts -->
   <div class="charts">
     <div class="chart-box">
@@ -139,8 +147,11 @@ td.process { color: var(--text); font-weight: 500; }
       <canvas id="chart-weekly"></canvas>
     </div>
     <div class="chart-box">
-      <h3>今日应用占比</h3>
-      <canvas id="chart-pie"></canvas>
+      <h3>应用占比 <select id="pie-range-select" onchange="onPieRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
+      <div style="position:relative">
+        <canvas id="chart-pie"></canvas>
+        <div id="pie-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--text-secondary);font-size:0.85rem;pointer-events:none;">暂无数据</div>
+      </div>
     </div>
   </div>
 
@@ -157,15 +168,54 @@ td.process { color: var(--text); font-weight: 500; }
       <canvas id="chart-categories"></canvas>
     </div>
     <div class="chart-box">
-      <h3>访问站点</h3>
+      <h3>访问站点 <select id="sites-range-select" onchange="onSitesRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
       <canvas id="chart-sites"></canvas>
     </div>
   </div>
 
-  <!-- Keywords -->
-  <div class="chart-box" style="margin-bottom:24px">
-    <h3>今日关键词</h3>
-    <div id="keywords-cloud" style="display:flex;flex-wrap:wrap;gap:8px;padding:8px 0;min-height:40px;align-items:center;justify-content:center;color:var(--text-secondary);font-size:0.85rem">--</div>
+  <!-- AI Usage Report -->
+  <div class="chart-box" id="ai-report-card" style="margin-bottom:24px">
+    <h3>AI 使用报告 <span id="ai-report-meta" style="font-size:0.72rem;font-weight:400"></span></h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <select id="ai-report-range" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
+        <option value="today">今日</option>
+        <option value="yesterday">昨天</option>
+        <option value="yesterday_today">昨天+今天</option>
+        <option value="recent_7_days">最近 7 天</option>
+        <option value="recent_30_days">最近 30 天</option>
+        <option value="all">全部</option>
+      </select>
+      <select id="ai-report-detail" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
+        <option value="concise">简洁</option>
+        <option value="standard" selected>标准</option>
+        <option value="detailed">详细</option>
+      </select>
+      <select id="ai-report-model" aria-label="AI 分析模型" onchange="changeReportModel()" disabled><option value="">AI 模型</option></select>
+      <button type="button" id="ai-preview-button" onclick="previewAiReport()" style="background:var(--card-bg);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:6px;cursor:pointer">查看发送内容</button>
+      <button type="button" id="ai-generate" onclick="generateAiReport()" disabled style="background:var(--accent);color:white;border:none;padding:7px 14px;border-radius:6px;cursor:pointer">生成报告</button>
+      <span id="ai-report-status" style="font-size:0.78rem;color:var(--text-secondary)"></span>
+    </div>
+    <p id="ai-disclosure" style="font-size:0.78rem;margin-bottom:10px"></p>
+    <div id="ai-report-content" style="min-height:70px;line-height:1.65;color:var(--text-secondary)">尚未生成报告。</div>
+    <details id="ai-preview" style="display:none;margin-top:12px">
+      <summary style="cursor:pointer;color:var(--accent)">实际发送给 AI 的清洗数据</summary>
+      <pre id="ai-preview-content" style="white-space:pre-wrap;overflow:auto;max-height:360px;background:var(--bg);padding:12px;border-radius:8px;margin-top:8px;font-size:0.75rem"></pre>
+    </details>
+
+    <!-- Inline chat (shown after report is generated) -->
+    <div id="ai-chat-area" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
+      <h3 style="font-size:0.9rem;margin-bottom:10px;color:var(--text-secondary)">💬 追问 AI</h3>
+      <p style="font-size:0.78rem;margin-bottom:8px">追问会把报告正文、当前问题和近期对话发送到报告使用的 AI 接口。</p>
+      <div id="chat-messages" style="max-height:340px;overflow-y:auto;padding:4px 0;margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <textarea id="chat-input" rows="1" placeholder="输入问题，例如：我今天效率最高的是哪个时段？" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage();}" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:0.85rem;resize:none;min-height:42px;max-height:120px;font-family:inherit"></textarea>
+        <button type="button" id="chat-send-btn" onclick="sendChatMessage()" style="background:var(--accent);color:white;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-size:0.85rem;white-space:nowrap">发送</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+        <span id="chat-status" style="font-size:0.75rem;color:var(--text-secondary)"></span>
+        <button type="button" onclick="clearChatHistory()" style="background:none;border:none;color:var(--text-secondary);font-size:0.75rem;cursor:pointer;text-decoration:underline">清空对话</button>
+      </div>
+    </div>
   </div>
 
   <!-- Recent Activity -->
@@ -190,11 +240,10 @@ const API = '/api/v1';
 
 // ---- Helpers ----
 function fmtDuration(seconds) {
-  if (!seconds || seconds <= 0) return '0 fen';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (h > 0) return h + ' h ' + m + ' min';
-  return m + ' min';
+  const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor((value % 3600) / 60);
+  return hours + '小时' + minutes + '分钟' + (value % 60) + '秒';
 }
 function fmtTime(iso) {
   if (!iso) return '--';
@@ -212,19 +261,27 @@ function updateClock() {
 // ---- Chart instances ----
 let weeklyChart, pieChart, timelineChart, categoryChart, sitesChart, dayDetailChart;
 let currentDays = 7;
+let currentPieRange = 'today'; // 应用占比饼图范围:today | 7 | 30 | all
+let currentSitesRange = 'today'; // 访问站点范围:today | 7 | 30 | all
 let currentTimelineDate = 'today';
 
 function initCharts() {
+  if (typeof Chart === 'undefined') {
+    document.getElementById('chart-unavailable').hidden = false;
+    return;
+  }
+  Chart.defaults.plugins.tooltip.callbacks.label = context =>
+    (context.label ? context.label + '　' : '') + fmtDuration(context.raw);
   const fontColor = getComputedStyle(document.body).getPropertyValue('--text-secondary').trim();
   const gridColor = getComputedStyle(document.body).getPropertyValue('--border').trim();
 
   weeklyChart = new Chart(document.getElementById('chart-weekly'), {
     type: 'bar',
-    data: { labels: [], datasets: [{ label: 'h', data: [], backgroundColor: '#818cf8', borderRadius: 4 }] },
+    data: { labels: [], datasets: [{ label: '活跃时长', data: [], backgroundColor: '#818cf8', borderRadius: 4 }] },
     options: { responsive: true, maintainAspectRatio: false,
-      onClick: (e, el) => { if (el.length) { const i = el[0].index; showDayDetail(weeklyChart.data.labels[i]); } },
+      onClick: (e, el) => { if (el.length) showDayDetail(weeklyChart.fullDates?.[el[0].index]); },
       plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor } }, y: { ticks: { color: fontColor, callback: v => v + 'h' }, grid: { color: gridColor } } }
+      scales: { x: { ticks: { color: fontColor } }, y: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } } }
     }
   });
 
@@ -246,10 +303,10 @@ function initCharts() {
 
   timelineChart = new Chart(document.getElementById('chart-timeline'), {
     type: 'bar',
-    data: { labels: Array.from({length:24},(_,i)=>i+'时'), datasets: [{ label: '分钟', data: Array(24).fill(0), backgroundColor: '#a5b4fc', borderRadius: 2 }] },
+    data: { labels: Array.from({length:24},(_,i)=>i+'时'), datasets: [{ label: '活跃时长', data: Array(24).fill(0), backgroundColor: '#a5b4fc', borderRadius: 2 }] },
     options: { responsive: true, maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor, maxTicksLimit: 12 } }, y: { ticks: { color: fontColor, callback: v => Math.round(v/60) }, grid: { color: gridColor } } }
+      scales: { x: { ticks: { color: fontColor, maxTicksLimit: 12 } }, y: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } } }
     }
   });
 
@@ -263,10 +320,10 @@ function initCharts() {
 
   sitesChart = new Chart(document.getElementById('chart-sites'), {
     type: 'bar',
-    data: { labels: [], datasets: [{ label: 'min', data: [], backgroundColor: '#a5b4fc', borderRadius: 4 }] },
+    data: { labels: [], datasets: [{ label: '站点时长', data: [], backgroundColor: '#a5b4fc', borderRadius: 4 }] },
     options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y',
       plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor, callback: v => Math.round(v/60) }, grid: { color: gridColor } }, y: { ticks: { color: fontColor, font: { size: 11 } } } }
+      scales: { x: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } }, y: { ticks: { color: fontColor, font: { size: 11 } } } }
     }
   });
 }
@@ -288,31 +345,69 @@ async function loadSummary() {
       document.getElementById('top-app-time').textContent = fmtDuration(top.total_seconds);
     }
 
-    // Update pie chart
-    const labels = d.top_processes?.map(p => p.process_name.replace('.exe','')) || [];
-    const data = d.top_processes?.map(p => p.total_seconds) || [];
-    pieChart.data.labels = labels;
-    pieChart.data.datasets[0].data = data;
-    pieChart.update();
   } catch(e) { console.error('summary', e); }
 }
 
+// 本地时区 YYYY-MM-DD(与后端日期口径一致)
+function localDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+// 按范围计算 date_from/date_to(本地时区)
+function rangeDates(range) {
+  const today = localDateStr(new Date());
+  if (range === 'all') return { from: '2000-01-01', to: today }; // 早于库内最早记录,即全量
+  const days = range === '30' ? 29 : (range === '7' ? 6 : 0);
+  if (days === 0) return { from: today, to: today };
+  const d = new Date(); d.setDate(d.getDate() - days);
+  return { from: localDateStr(d), to: today };
+}
+
+// 应用占比饼图:按范围从 /stats/processes 拉取聚合数据
+async function loadPie() {
+  if (!pieChart) return;
+  try {
+    const { from, to } = rangeDates(currentPieRange);
+    const res = await fetch(`${API}/stats/processes?date_from=${from}&date_to=${to}&limit=10`);
+    const json = await res.json();
+    const procs = json.data?.processes || [];
+    const emptyEl = document.getElementById('pie-empty');
+    if (procs.length === 0) {
+      pieChart.data.labels = [];
+      pieChart.data.datasets[0].data = [];
+      pieChart.update();
+      if (emptyEl) emptyEl.style.display = 'flex'; // 无数据空态
+      return;
+    }
+    if (emptyEl) emptyEl.style.display = 'none';
+    pieChart.data.labels = procs.map(p => p.process_name.replace('.exe',''));
+    pieChart.data.datasets[0].data = procs.map(p => p.total_seconds);
+    pieChart.update();
+  } catch(e) { console.error('pie', e); }
+}
+
+function onPieRangeChange() {
+  currentPieRange = document.getElementById('pie-range-select').value;
+  loadPie();
+}
+
 async function loadDaily() {
+  if (!weeklyChart) return;
   try {
     const res = await fetch(`${API}/stats/daily?days=${currentDays}`);
     const json = await res.json();
     const daily = json.data?.daily || [];
 
     const labels = daily.map(d => d.date.slice(5));
-    const data = daily.map(d => Math.round(d.total_seconds / 3600 * 10) / 10);
+    const data = daily.map(d => d.total_seconds);
 
     weeklyChart.data.labels = labels;
     weeklyChart.data.datasets[0].data = data;
-    weeklyChart.data.datasets[0].label = 'h';
+    weeklyChart.fullDates = daily.map(d => d.date);
     weeklyChart.update();
-
-    // Store full dates for modal lookup
-    weeklyChart._fullDates = daily.map(d => d.date);
   } catch(e) { console.error('daily', e); }
 }
 
@@ -321,9 +416,8 @@ function onDaysChange() {
   loadDaily();
 }
 
-async function showDayDetail(mmdd) {
-  const idx = weeklyChart.data.labels.indexOf(mmdd);
-  const fullDate = (idx >= 0 && weeklyChart._fullDates) ? weeklyChart._fullDates[idx] : '2026-' + mmdd;
+async function showDayDetail(fullDate) {
+  if (!fullDate || !dayDetailChart) return;
   document.getElementById('modal-date').textContent = fullDate;
   document.getElementById('day-modal').classList.add('show');
 
@@ -345,6 +439,7 @@ document.getElementById('day-modal').addEventListener('click', function(e) {
 });
 
 async function loadTimeline() {
+  if (!timelineChart) return;
   try {
     const res = await fetch(`${API}/stats/timeline?date=${currentTimelineDate}`);
     const json = await res.json();
@@ -363,6 +458,7 @@ function onTimelineDateChange() {
 }
 
 async function populateTimelineDates() {
+  if (!timelineChart) return;
   const sel = document.getElementById('timeline-date-select');
   if (sel.options.length > 1) return; // Already populated
   try {
@@ -385,17 +481,17 @@ async function loadCurrentSession() {
     const res = await fetch(`${API}/sessions/current`);
     const json = await res.json();
     const d = json.data;
-    if (!d) return;
-
-    if (d.active_window) {
-      const p = d.active_window.process_name.replace('.exe','');
-      document.getElementById('session-window-short').textContent = p;
-    } else {
-      document.getElementById('session-window-short').textContent = '空闲';
+    const windowField = document.getElementById('session-window-short');
+    const elapsed = document.getElementById('session-elapsed-text');
+    if (!d || !d.collection_live) {
+      windowField.textContent = '未观测';
+      elapsed.textContent = d ? '会话已记录时长 ' + fmtDuration(d.elapsed_seconds) : '';
+      return;
     }
-    // Show session uptime as small sub-text
-    document.getElementById('session-elapsed-text').textContent =
-      '已运行 ' + fmtDuration(d.elapsed_seconds);
+    windowField.textContent = d.active_window
+      ? d.active_window.process_name.replace('.exe','')
+      : d.observation === 'idle' ? '空闲' : '无可记录窗口';
+    elapsed.textContent = '会话已运行 ' + fmtDuration(d.elapsed_seconds);
   } catch(e) { console.error('session', e); }
 }
 
@@ -415,7 +511,9 @@ async function loadRecent() {
       const time = fmtTime(a.start_time);
       const title = (a.window_title || '').length > 40
         ? (a.window_title || '').slice(0,40) + '...' : (a.window_title || '');
-      const dur = a.duration_seconds ? fmtDuration(a.duration_seconds) : '进行中';
+      const dur = a.inferred_gap ? '未观测' : a.duration_seconds === null
+        ? fmtDuration(a.observed_seconds) + (a.collection_live ? ' · 进行中' : ' · 采集已中断')
+        : fmtDuration(a.duration_seconds);
       html += '<tr>' +
         '<td>' + escapeHtml(time) + '</td>' +
         '<td class="process">' + escapeHtml(a.process_name.replace('.exe','')) + '</td>' +
@@ -501,6 +599,7 @@ async function doBackup() {
 }
 
 async function loadCategories() {
+  if (!categoryChart) return;
   try {
     const res = await fetch(`${API}/stats/categories?date=today`);
     const json = await res.json();
@@ -514,8 +613,10 @@ async function loadCategories() {
 }
 
 async function loadSites() {
+  if (!sitesChart) return;
   try {
-    const res = await fetch(`${API}/stats/sites?date=today&limit=8`);
+    const { from, to } = rangeDates(currentSitesRange);
+    const res = await fetch(`${API}/stats/sites?date_from=${from}&date_to=${to}&limit=8`);
     const json = await res.json();
     const sites = json.data?.sites || [];
     sitesChart.data.labels = sites.map(s => s.name);
@@ -524,26 +625,286 @@ async function loadSites() {
   } catch(e) { console.error('sites', e); }
 }
 
-async function loadKeywords() {
+function onSitesRangeChange() {
+  currentSitesRange = document.getElementById('sites-range-select').value;
+  loadSites();
+}
+
+function renderReport(markdown) {
+  const safe = escapeHtml(markdown || '');
+  return safe
+    .replace(/^### (.+)$/gm, '<h4 style="margin-top:12px;color:var(--text)">$1</h4>')
+    .replace(/^## (.+)$/gm, '<h3 style="margin-top:14px;color:var(--text)">$1</h3>')
+    .replace(/^# (.+)$/gm, '<h2 style="margin-top:14px;color:var(--text)">$1</h2>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--text)">$1</strong>')
+    .replace(/^[-*] (.+)$/gm, '• $1')
+    .replace(/\n/g, '<br>');
+}
+
+const modelPreferenceKey = 'pc-time-tracker.ai-model';
+let reportSelection = 0;
+let aiAvailable = false;
+let generatingReport = false;
+
+function selectedReport() {
+  return {
+    range: document.getElementById('ai-report-range').value,
+    detail: document.getElementById('ai-report-detail').value,
+    model: document.getElementById('ai-report-model').value
+  };
+}
+
+function changeReportModel() {
+  try { localStorage.setItem(modelPreferenceKey, selectedReport().model); } catch {}
+  loadAiReport();
+}
+
+async function aiRequest(path, options) {
+  const response = await fetch(API + '/ai-report' + path, options);
+  const json = await response.json();
+  if (!response.ok) {
+    throw new Error(typeof json.detail === 'string' ? json.detail : 'AI 请求失败');
+  }
+  return json;
+}
+
+function showReport(report) {
+  const content = document.getElementById('ai-report-content');
+  const meta = document.getElementById('ai-report-meta');
+  if (report) {
+    content.innerHTML = renderReport(report.report_markdown);
+    meta.textContent = ' · ' + report.model + ' · ' + report.generated_at
+      + (report.payload_version === 1 ? ' · 历史报告' : '');
+    showChatArea(report.id, report.payload_version === 1);
+  } else {
+    content.textContent = '所选范围和模型暂无报告。';
+    meta.textContent = '';
+    hideChatArea();
+  }
+}
+
+function updateGenerateButton() {
+  const button = document.getElementById('ai-generate');
+  button.disabled = generatingReport || !aiAvailable;
+  button.textContent = generatingReport ? '生成中…' : '生成报告';
+}
+
+async function loadAiReport() {
+  const revision = ++reportSelection;
+  const modelSelect = document.getElementById('ai-report-model');
+  const statusLabel = document.getElementById('ai-report-status');
+  aiAvailable = false;
+  updateGenerateButton();
+  hideChatArea();
+  document.getElementById('ai-report-meta').textContent = '';
+  document.getElementById('ai-report-content').textContent = '正在读取报告…';
+  document.getElementById('ai-preview').style.display = 'none';
   try {
-    const res = await fetch(`${API}/stats/keywords?days=1&limit=30`);
+    const {data: status} = await aiRequest('/status');
+    if (revision !== reportSelection) return;
+    let preferred = modelSelect.value;
+    if (!preferred) {
+      try { preferred = localStorage.getItem(modelPreferenceKey); } catch {}
+    }
+    const archived = status.archived_models || [];
+    const selectable = status.models.map(model => new Option(model.label, model.id));
+    const historical = archived.map(id => new Option(id + '（历史）', id));
+    modelSelect.replaceChildren(...selectable, ...historical);
+    modelSelect.value = Array.from(modelSelect.options).some(option => option.value === preferred)
+      ? preferred : status.default_model;
+    modelSelect.disabled = false;
+    document.getElementById('ai-preview-button').disabled = archived.includes(modelSelect.value);
+    document.getElementById('ai-disclosure').textContent =
+      '生成报告会向 ' + status.endpoint + ' 发送汇总数据和清洗后的主要标题。标题可能包含项目名或文档名。';
+    const {data: report} = await aiRequest('?' + new URLSearchParams(selectedReport()));
+    if (revision !== reportSelection) return;
+    aiAvailable = status.available && !archived.includes(modelSelect.value);
+    statusLabel.textContent = archived.includes(modelSelect.value)
+      ? '历史模型仅供查看' : status.available ? '' : '未配置 DEEPSEEK_API_KEY';
+    showReport(report);
+  } catch (error) {
+    if (revision === reportSelection) {
+      statusLabel.textContent = error.message;
+      document.getElementById('ai-report-content').textContent = '报告读取失败。';
+    }
+  } finally {
+    updateGenerateButton();
+  }
+}
+
+async function previewAiReport() {
+  const revision = reportSelection;
+  const {range, model} = selectedReport();
+  if (!model || document.getElementById('ai-preview-button').disabled) return;
+  const details = document.getElementById('ai-preview');
+  const output = document.getElementById('ai-preview-content');
+  details.style.display = 'block';
+  details.open = true;
+  output.textContent = '正在准备预览…';
+  try {
+    const preview = await aiRequest('/preview?' + new URLSearchParams({range, model}));
+    if (revision !== reportSelection) return;
+    output.textContent = '接口 ' + preview.endpoint + ' · 模型 ' + preview.model
+      + '\n\n' + JSON.stringify(preview.data, null, 2);
+  } catch (error) {
+    if (revision === reportSelection) output.textContent = error.message;
+  }
+}
+
+async function generateAiReport() {
+  if (!aiAvailable || generatingReport) return;
+  const revision = reportSelection;
+  const status = document.getElementById('ai-report-status');
+  generatingReport = true;
+  updateGenerateButton();
+  status.textContent = '正在生成报告…';
+  try {
+    const {data: report} = await aiRequest('/generate', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(selectedReport())
+    });
+    if (revision !== reportSelection) return;
+    showReport(report);
+    status.textContent = report.cached ? '已使用相同数据的缓存' : '生成完成';
+  } catch (error) {
+    if (revision === reportSelection) status.textContent = error.message;
+  } finally {
+    generatingReport = false;
+    updateGenerateButton();
+  }
+}
+
+// ── Chat (inline, below report content) ──
+let _chatReportId = null;
+let chatRevision = 0;
+
+function showChatArea(reportId, historical) {
+  chatRevision += 1;
+  _chatReportId = reportId;
+  const area = document.getElementById('ai-chat-area');
+  area.style.display = 'block';
+  document.getElementById('chat-messages').innerHTML = '';
+  document.getElementById('chat-input').value = '';
+  document.getElementById('chat-status').textContent = '';
+  document.getElementById('chat-input').disabled = historical;
+  document.getElementById('chat-send-btn').disabled = historical;
+  if (historical) {
+    document.getElementById('chat-status').textContent = '历史报告未记录生成接口。生成新报告后可以追问。';
+  }
+  loadChatHistory();
+}
+
+function hideChatArea() {
+  chatRevision += 1;
+  _chatReportId = null;
+  document.getElementById('ai-chat-area').style.display = 'none';
+  document.getElementById('chat-messages').innerHTML = '';
+}
+
+async function loadChatHistory() {
+  if (!_chatReportId) return;
+  const container = document.getElementById('chat-messages');
+  const revision = chatRevision;
+  try {
+    const res = await fetch(`${API}/ai-report/${_chatReportId}/chat`);
     const json = await res.json();
-    const kws = json.data?.keywords || [];
-    const el = document.getElementById('keywords-cloud');
-    if (kws.length === 0) { el.textContent = '--'; return; }
-    const max = kws[0]?.count || 1;
-    el.innerHTML = kws.map(k => {
-      const size = 0.7 + (k.count / max) * 1.0;
-      const alpha = 0.4 + (k.count / max) * 0.6;
-      return '<span style="font-size:' + size.toFixed(1) + 'rem;opacity:' + alpha.toFixed(2) + ';background:var(--accent-light);padding:2px 8px;border-radius:12px;color:var(--accent)">' + escapeHtml(k.word) + '</span>';
+    if (revision !== chatRevision) return;
+    const messages = json.data?.messages || [];
+    if (messages.length === 0) {
+      container.innerHTML = '<div class="chat-empty">报告已生成，你可以继续向 AI 追问细节。</div>';
+      return;
+    }
+    container.innerHTML = messages.map(m => {
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      return `<div class="chat-msg ${role}">${escapeHtml(m.content)}</div>`;
     }).join('');
-  } catch(e) { console.error('keywords', e); }
+    container.scrollTop = container.scrollHeight;
+  } catch(e) {
+    if (revision === chatRevision) container.innerHTML = '<div class="chat-empty">加载对话历史失败。</div>';
+  }
+}
+
+async function sendChatMessage() {
+  if (!_chatReportId) return;
+  const input = document.getElementById('chat-input');
+  const message = input.value.trim();
+  if (!message) return;
+
+  const button = document.getElementById('chat-send-btn');
+  if (button.disabled) return;
+  const revision = chatRevision;
+  const status = document.getElementById('chat-status');
+  const container = document.getElementById('chat-messages');
+
+  if (container.querySelector('.chat-empty')) container.innerHTML = '';
+  const userDiv = document.createElement('div');
+  userDiv.className = 'chat-msg user';
+  userDiv.textContent = message;
+  container.appendChild(userDiv);
+  container.scrollTop = container.scrollHeight;
+
+  input.value = '';
+  button.disabled = true;
+  status.textContent = 'AI 思考中...';
+
+  try {
+    const res = await fetch(`${API}/ai-report/${_chatReportId}/chat`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({message})
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.detail || '发送失败');
+
+    if (revision !== chatRevision) return;
+    const replyDiv = document.createElement('div');
+    replyDiv.className = 'chat-msg assistant';
+    replyDiv.innerHTML = renderReport(json.data.assistant_reply);
+    container.appendChild(replyDiv);
+    container.scrollTop = container.scrollHeight;
+    status.textContent = '';
+  } catch(e) {
+    if (revision === chatRevision) {
+      userDiv.remove();
+      input.value = message;
+      status.textContent = e.message;
+    }
+  } finally {
+    if (revision === chatRevision) {
+      button.disabled = false;
+      input.focus();
+    }
+  }
+}
+
+async function clearChatHistory() {
+  if (!_chatReportId) return;
+  if (!confirm('确定要清空当前报告的所有对话记录吗？')) return;
+  const revision = chatRevision;
+  const button = document.getElementById('chat-send-btn');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await aiRequest('/' + _chatReportId + '/chat', {method: 'DELETE'});
+    if (revision !== chatRevision) return;
+    document.getElementById('chat-messages').innerHTML = '<div class="chat-empty">对话已清空。</div>';
+    document.getElementById('chat-status').textContent = '';
+  } catch (error) {
+    if (revision === chatRevision) document.getElementById('chat-status').textContent = error.message;
+  } finally {
+    if (revision === chatRevision) button.disabled = false;
+  }
 }
 
 // ---- Initialize ----
 function init() {
-  initCharts();
+  try {
+    initCharts();
+  } catch (error) {
+    document.getElementById('chart-unavailable').hidden = false;
+    console.error('charts', error);
+  }
   loadSummary();
+  loadPie();
   loadDaily();
   loadTimeline();
   loadCurrentSession();
@@ -554,11 +915,11 @@ function init() {
   loadBrowserIntegration();
   loadCategories();
   loadSites();
-  loadKeywords();
+  loadAiReport();
 
   // Live updates
   setInterval(() => { updateClock(); loadCurrentSession(); loadStatus(); }, 5000);
-  setInterval(() => { loadSummary(); loadDaily(); loadTimeline(); loadRecent(); loadCategories(); loadSites(); loadKeywords(); }, 60000);
+  setInterval(() => { loadSummary(); loadPie(); loadDaily(); loadTimeline(); loadRecent(); loadCategories(); loadSites(); }, 60000);
   updateClock();
 }
 

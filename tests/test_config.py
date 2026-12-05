@@ -41,3 +41,12 @@ def test_load_config_seeds_and_merges_user_and_environment(tmp_path: Path, monke
     assert merged.tracker.poll_interval_seconds == 9
     assert merged.server.port == 9000
     assert deep_merge({"a": {"b": 1}}, {"a": {"c": 2}}) == {"a": {"b": 1, "c": 2}}
+
+
+def test_environment_overrides_apply_on_first_load(tmp_path, monkeypatch):
+    default_dir = tmp_path / "config"
+    default_dir.mkdir()
+    (default_dir / "default.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("PCTRACKER_SERVER_PORT", "18088")
+    assert load_config(tmp_path).server.port == 18088
+    assert load_config(tmp_path).server.port == 18088

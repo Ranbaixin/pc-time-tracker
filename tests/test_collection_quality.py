@@ -159,7 +159,7 @@ def test_context_separates_generated_time_and_hides_stale_window(tmp_path, fake_
     )
     assert result['current_session']['active_window'] is None
     assert result['_metadata']['current_session_is_live'] is False
-    assert '未覆盖区间不能解释为休息' in result['text_summary']
+    assert '未覆盖区间状态未知' in result['text_summary']
     assert result['today_summary'] == before['today_summary']  # existing statistical semantics
     with get_db().connect() as conn:
         assert [tuple(r) for r in conn.execute('SELECT * FROM window_activity')] == original
@@ -178,7 +178,7 @@ def test_v2_migration_preserves_history_and_does_not_backfill_samples(tmp_path):
         conn.execute('DELETE FROM schema_migrations WHERE version = 7')
     db.init_schema()
     db.init_schema()
-    assert db.schema_version() == 8
+    assert db.schema_version() == 9
     with db.connect() as conn:
         assert tuple(conn.execute('SELECT * FROM window_activity').fetchone()) == original
         assert conn.execute('SELECT COUNT(*) FROM collection_periods').fetchone()[0] == 0
