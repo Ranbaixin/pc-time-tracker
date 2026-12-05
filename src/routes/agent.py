@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Query
 
 from ..database import get_db
+from ..durations import format_duration
 from ..collection import get_collection_quality
 from ..config import load_config
 from .sessions import get_current_session
@@ -27,24 +28,15 @@ def _generate_text_summary(
     date: str, total_seconds: int, idle_seconds: int, top_processes: list
 ) -> str:
     """Generate a Chinese natural-language summary suitable for AI prompt injection."""
-    h = total_seconds // 3600
-    m = (total_seconds % 3600) // 60
-
-    parts = [f"{date}，电脑活跃使用总计{h}小时{m}分钟。"]
-
+    parts = [f"{date}，已记录活跃使用 {format_duration(total_seconds)}。"]
     if idle_seconds > 0:
-        ih = idle_seconds // 3600
-        im = (idle_seconds % 3600) // 60
-        parts.append(f"其中空闲/睡眠时间约{ih}小时{im}分钟。")
-
+        parts.append(f"已记录空闲 {format_duration(idle_seconds)}。")
     if top_processes:
-        parts.append("应用使用排名：")
-        for i, p in enumerate(top_processes[:5], 1):
-            ph = p["total_seconds"] // 3600
-            pm = (p["total_seconds"] % 3600) // 60
+        parts.append("应用使用排名")
+        for i, process in enumerate(top_processes[:5], 1):
             parts.append(
-                f"  {i}. {p['process_name']} — {ph}小时{pm}分钟 "
-                f"(占{p['percentage']}%)"
+                f"  {i}. {process['process_name']} — {format_duration(process['total_seconds'])} "
+                f"(占{process['percentage']}%)"
             )
 
     return "\n".join(parts)
@@ -90,7 +82,7 @@ def get_agent_context():
             "\n数据可信度提示：采集状态=" + quality["collection_status"]
             + "；今日覆盖=" + quality["coverage"]["today"]["status"]
             + "；七日覆盖=" + quality["coverage"]["last_7_days"]["status"]
-            + "。统计仅代表已记录数据；未覆盖区间不能解释为休息，开放历史记录可能延长统计。"
+            + "。统计仅代表已记录数据，未覆盖区间状态未知。"
         )
     db_path = config.database.path
     db_size = os.path.getsize(db_path) if os.path.exists(db_path) else 0
@@ -177,8 +169,8 @@ def get_insights():
     we_avg = int(sum(weekends) / len(weekends)) if weekends else 0
     insights = [{
         "key": "workday_vs_weekend", "label": "工作日 vs 周末",
-        "value": (f"工作日平均 {wd_avg // 3600}h{(wd_avg % 3600) // 60}min，"
-                  f"周末平均 {we_avg // 3600}h{(we_avg % 3600) // 60}min"),
+        "value": (f"工作日平均 {format_duration(wd_avg)}，"
+                  f"周末平均 {format_duration(we_avg)}"),
     }]
 
     hour_totals = [0] * 24
@@ -223,20 +215,14 @@ def get_prompt(
     top = summary["top_processes"]
     week = get_daily_stats(days=7, date_from=None, date_to=None)["data"]["daily"]
 
-    # Build data string
-    h = total_seconds // 3600
-    m = (total_seconds % 3600) // 60
-    data_str = f"日期：{today}\n总使用时间：{h}小时{m}分钟\n\n应用分布：\n"
-    for i, p in enumerate(top, 1):
-        ph = p["total_seconds"] // 3600
-        pm = (p["total_seconds"] % 3600) // 60
-        data_str += f"  {i}. {p['process_name']}: {ph}h{pm}min\n"
+    data_str = f"日期：{today}\n已记录活跃时间：{format_duration(total_seconds)}\n\n应用分布：\n"
+    for i, process in enumerate(top, 1):
+        data_str += f"  {i}. {process['process_name']}: {format_duration(process['total_seconds'])}\n"
 
-    data_str += "\n本周趋势：\n"
-    for w in week:
-        wh = w["total_seconds"] // 3600
-        wm = (w["total_seconds"] % 3600) // 60
-        data_str += f"  {w['date']}: {wh}h{wm}min\n"
+    data_str += "\n近七天趋势：\n"
+    for entry in week:
+        data_str += f"  {entry['date']}: {format_duration(entry['total_seconds'])}\n"
+    data_str += "\n请用 H小时M分钟S秒 表示时长。未观测时段状态未知。\n"
 
     prompts = {
         "daily_review": f"""你是一位个人生产力教练。请根据以下我今天的电脑使用数据，给我一个简洁的每日回顾：

@@ -64,6 +64,12 @@ class NormalizedSlice:
         return self.process_name in SLEEP_PROCESSES | IDLE_PROCESSES
 
 
+def is_inferred_gap(process_name: str, title: str) -> bool:
+    return process_name == "[System Sleep]" and (
+        title == "Recovered offline gap" or title.startswith("System sleep (")
+    )
+
+
 def parse_db_time(value: str | None) -> datetime | None:
     if not value:
         return None

@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from .collection import get_collection_quality
 from .config import AppConfig
 from .database import get_db
 from .statistics import browser_timeline
 
-VALID_RANGES = {"today", "recent_7_days", "recent_30_days", "all"}
+VALID_RANGES = {"today", "yesterday", "yesterday_today", "recent_7_days", "recent_30_days", "all"}
 SHELL_TITLES = {
     "", "无标题", "[no title]", "new tab", "新标签页", "开始",
     "文件资源管理器", "program manager", "windows input experience",
@@ -38,6 +39,15 @@ def report_bounds(report_range: str, now: datetime | None = None) -> ReportBound
         elapsed = current - today
         previous = today - timedelta(days=1)
         return ReportBounds(today, current, previous, previous + elapsed)
+    if report_range == "yesterday":
+        yesterday = today - timedelta(days=1)
+        return ReportBounds(yesterday, yesterday + timedelta(days=1),  # 昨天全天
+                            yesterday - timedelta(days=1), yesterday)  # 对比前天全天
+    if report_range == "yesterday_today":
+        start = today - timedelta(days=1)
+        prev7_start = start - timedelta(days=7)  # 对比:往前推 7 天(不含当前范围)
+        prev7_end = start
+        return ReportBounds(start, current, prev7_start, prev7_end)
     if report_range == "recent_7_days":
         start = today - timedelta(days=6)
         return ReportBounds(start, current, start - timedelta(days=7), start)
@@ -77,24 +87,30 @@ def _aggregate(start: datetime, end: datetime, now: datetime) -> dict[str, Any]:
     categories: Counter[str] = Counter()
     sites: Counter[str] = Counter()
     daily: Counter[str] = Counter()
-    active = idle = switches = 0
+    active = idle = 0
+    activities = set()
     for item in browser_timeline(start, end, now=now):
         seconds = item.duration_seconds
         if item.is_idle:
             idle += seconds
             continue
         active += seconds
-        switches += 1
+        activities.add(item.activity_id)
         apps[item.process_name] += seconds
         if item.category:
             categories[item.category] += seconds
         if item.site_name:
             sites[item.site_name] += seconds
-        daily[item.start.strftime("%Y-%m-%d")] += seconds
+        cursor = item.start
+        while cursor < item.end:
+            next_day = (cursor + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            boundary = min(next_day, item.end)
+            daily[cursor.strftime("%Y-%m-%d")] += int((boundary - cursor).total_seconds())
+            cursor = boundary
     return {
         "active_seconds": active,
         "idle_seconds": idle,
-        "window_switches": switches,
+        "window_switches": len(activities),
         "top_apps": _top(apps),
         "top_categories": _top(categories),
         "top_sites": _top(sites),
@@ -114,6 +130,27 @@ def _deltas(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[st
             "percent": round(change / before * 100, 1) if before else None,
         }
     return result
+
+
+def _normalize_seven_day_baseline(
+    aggregate: dict[str, Any], target_seconds: int
+) -> dict[str, Any]:
+    """Scale a complete seven-day aggregate to the current report window."""
+    factor = target_seconds / int(timedelta(days=7).total_seconds())
+    normalized = dict(aggregate)
+    for key in ("active_seconds", "idle_seconds", "window_switches"):
+        normalized[key] = round(aggregate[key] * factor)
+    for key in ("top_apps", "top_categories", "top_sites"):
+        normalized[key] = [
+            {**item, "seconds": round(item["seconds"] * factor)}
+            for item in aggregate[key]
+        ]
+    normalized["daily_active_seconds"] = {}
+    normalized["normalization"] = {
+        "source_days": 7,
+        "target_seconds": target_seconds,
+    }
+    return normalized
 
 
 def _major_activities(start: datetime, end: datetime, now: datetime, limit: int) -> list[dict[str, Any]]:
@@ -163,7 +200,7 @@ def build_report_payload(
     config: AppConfig | None = None,
 ) -> dict[str, Any]:
     del config  # Reserved for future local privacy settings.
-    effective_now = (now or datetime.now()).replace(second=0, microsecond=0)
+    effective_now = (now or datetime.now()).replace(microsecond=0)
     bounds = report_bounds(report_range, effective_now)
     start = _oldest_activity(effective_now) if report_range == "all" else bounds.current_start
     current = _aggregate(start, bounds.current_end, effective_now)
@@ -172,7 +209,14 @@ def build_report_payload(
     previous = None
     if bounds.comparison_start and bounds.comparison_end:
         previous = _aggregate(bounds.comparison_start, bounds.comparison_end, effective_now)
+        if report_range == "yesterday_today":
+            target_seconds = int((bounds.current_end - bounds.current_start).total_seconds())
+            previous = _normalize_seven_day_baseline(previous, target_seconds)
     major = _major_activities(start, bounds.current_end, effective_now, 40)
+    windows = {"current": (start, bounds.current_end)}
+    if bounds.comparison_start and bounds.comparison_end:
+        windows["comparison"] = (bounds.comparison_start, bounds.comparison_end)
+    coverage = get_collection_quality(effective_now, windows=windows)["coverage"]
     payload: dict[str, Any] = {
         "range": report_range,
         "range_start": start.strftime("%Y-%m-%d %H:%M:%S"),
@@ -181,7 +225,13 @@ def build_report_payload(
         "comparison": previous,
         "changes": _deltas(current, previous),
         "major_activities": major,
+        "coverage": {key: {"status": entry["status"], "covered_seconds": entry["covered_seconds"]}
+                     for key, entry in coverage.items()},
     }
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    fingerprint = {key: value for key, value in payload.items() if key != "range_end"}
+    if previous and "normalization" in previous:
+        fingerprint["comparison"] = {key: value for key, value in previous.items()
+                                     if key != "normalization"}
+    encoded = json.dumps(fingerprint, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     payload["payload_hash"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     return payload

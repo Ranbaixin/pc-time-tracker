@@ -1,9 +1,14 @@
 """Activity endpoints — /api/v1/activity/*"""
 
 
+from datetime import datetime
+
 from fastapi import APIRouter, Query
 
+from ..collection import get_collection_quality, parse_sample_time, sample_cutoff, session_sample
 from ..database import get_db
+from ..intervals import is_inferred_gap
+from .stats import _range_bounds
 
 router = APIRouter(prefix="/activity", tags=["Activity"])
 
@@ -28,6 +33,10 @@ def list_activity(
     if process_name:
         conditions.append("process_name = ?")
         params.append(process_name)
+    if date_from is not None or date_to is not None:
+        # The raw list supports a one-sided filter. Validate supplied endpoints.
+        _range_bounds(date_from if date_from is not None else date_to,
+                      date_to if date_to is not None else date_from)
     if date_from:
         conditions.append("start_time >= ?")
         params.append(date_from + " 00:00:00")
@@ -63,10 +72,26 @@ def get_recent_activity(
     limit: int = Query(default=50, ge=1, le=500),
 ):
     """Get the most recent activity records."""
+    now = datetime.now()
+    quality = get_collection_quality(now, windows={"current": (now, now)})
     db = get_db()
+    activities = []
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT * FROM window_activity ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
-
-    return {"data": {"activities": [dict(r) for r in rows], "limit": limit}}
+        for row in rows:
+            activity = dict(row)
+            activity["inferred_gap"] = is_inferred_gap(row["process_name"], row["window_title"] or "")
+            if row["end_time"] is None:
+                sample = session_sample(conn, row["session_id"])
+                start = parse_sample_time(row["start_time"])
+                cutoff = sample_cutoff(now, sample["sample"], sample["end_time"]) if sample else None
+                activity["observed_seconds"] = (
+                    max(0, int((cutoff - start).total_seconds())) if cutoff and start else 0
+                )
+                activity["collection_live"] = (
+                    quality["freshness"] == "fresh" and quality["last_session_id"] == row["session_id"]
+                )
+            activities.append(activity)
+    return {"data": {"activities": activities, "limit": limit}}

@@ -5,7 +5,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from src.deepseek_client import DeepSeekError, environment_value, generate_report
+from src.deepseek_client import (
+    DeepSeekError,
+    chat_about_report,
+    environment_value,
+    generate_report,
+)
 
 
 def test_missing_key_is_safe(monkeypatch):
@@ -35,7 +40,7 @@ def test_generate_uses_flash_without_exposing_key(monkeypatch):
     result = generate_report({"current": {"active_seconds": 60}}, client=client)
 
     assert captured["authorization"] == "Bearer top-secret"
-    assert captured["body"]["model"] == "deepseek-v4-flash"
+    assert captured["body"]["model"] == "deepseek-flash"
     assert captured["body"]["thinking"] == {"type": "disabled"}
     assert result["content"].startswith("# 使用报告")
     assert "top-secret" not in str(result)
@@ -117,3 +122,47 @@ def test_detailed_prompt_has_no_shared_concise_constraints(monkeypatch):
     assert "简短报告" not in prompt
     assert "1至3条" not in prompt
     assert "最多5条建议" in prompt
+
+
+def test_chat_limits_history_to_twenty_messages(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "key")
+    captured = {}
+
+    def handler(request):
+        captured.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "answer"}}],
+                "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+            },
+        )
+
+    history = [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": str(index)}
+        for index in range(24)
+    ]
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    result = chat_about_report("# report", "latest", history, client=client)
+
+    assert [message["content"] for message in captured["messages"][2:-1]] == [
+        str(index) for index in range(4, 24)
+    ]
+    assert captured["messages"][-1] == {"role": "user", "content": "latest"}
+    assert result["usage"] == {"prompt_tokens": 4, "completion_tokens": 2}
+
+
+@pytest.mark.parametrize("status", [401, 429, 500])
+def test_chat_maps_upstream_errors_without_response_body(monkeypatch, status):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "key")
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(status, text="secret upstream body")
+        )
+    )
+
+    with pytest.raises(DeepSeekError) as error:
+        chat_about_report("report", "question", client=client)
+
+    assert "secret upstream body" not in str(error.value)

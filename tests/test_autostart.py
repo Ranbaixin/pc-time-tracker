@@ -1,6 +1,9 @@
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 import sys
+
+import pytest
 
 from src.autostart import AutostartService, WindowsRunRegistry, get_autostart_service
 
@@ -38,6 +41,13 @@ def test_enable_generates_portable_quoted_launcher(tmp_path: Path):
     assert "C:\\Python With Spaces\\python.exe" in content
     assert "pythonw.exe" not in content
     assert "-m src.main run" in content
+    assert "autostart.log" in content
+    assert "[START]" in content
+    assert "[EXIT] code=" in content
+    assert ", 0, True" in content
+    assert "%COMSPEC%" in content
+    assert "/d /s /c" in content
+    assert "5242880" in content
     assert registry.value == f'"C:\\Windows\\System32\\wscript.exe" "{launcher}"'
     assert service.is_enabled() is True
 
@@ -53,6 +63,40 @@ def test_disable_is_idempotent_and_removes_generated_launcher(tmp_path: Path):
 
     assert registry.value is None
     assert not launcher.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows Script Host")
+def test_generated_launcher_captures_output_and_exit_code(tmp_path: Path):
+    project = tmp_path / "project with spaces"
+    project.mkdir()
+    fake_program = project / "fake service.cmd"
+    fake_program.write_text(
+        "@echo stdout-line\n@echo stderr-line 1>&2\n@exit /b 7\n",
+        encoding="ascii",
+    )
+    service = AutostartService(
+        project_dir=project,
+        executable=fake_program,
+        registry=FakeRegistry(),
+        wscript=Path("C:/Windows/System32/wscript.exe"),
+    )
+
+    launcher = service.enable()
+    completed = subprocess.run(
+        ["cscript.exe", "//nologo", str(launcher)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    log = (project / "logs" / "autostart.log").read_text(
+        encoding="utf-8", errors="replace"
+    )
+    assert completed.returncode == 0
+    assert "stdout-line" in log
+    assert "stderr-line" in log
+    assert "[EXIT] code=7" in log
 
 
 def test_default_service_uses_current_project_and_windows_script(monkeypatch):

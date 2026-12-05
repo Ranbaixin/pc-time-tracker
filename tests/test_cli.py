@@ -28,4 +28,4 @@ def test_cli_stats_uses_normalized_totals(tmp_path, monkeypatch, capsys):
 
     output = capsys.readouterr().out
     assert "Code.exe" in output
-    assert "活跃时间: 0h 5min" in output
+    assert "已记录活跃时间: 0小时5分钟0秒" in output

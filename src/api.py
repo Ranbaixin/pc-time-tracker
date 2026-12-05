@@ -6,14 +6,15 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
 
 from .config import load_config
 from .database import init_db
 from .tracker import TrackerEngine
-from .dashboard import get_dashboard_html
+from .dashboard import dashboard_router
 from .logging_setup import configure_logging
 from .runtime import clear_tracker, get_tracker as runtime_get_tracker, set_tracker
+from .runtime_status import RUNTIME_FILE, mark_runtime_running, mark_runtime_stopped
+from .version import __version__
 
 from .routes import (
     sessions,
@@ -60,14 +61,28 @@ async def lifespan(app: FastAPI):
     _tracker.start()
     logger.info("Tracker engine started")
 
-    # Wire tracker state to system routes
-    yield
+    runtime_path = _base / RUNTIME_FILE
+    try:
+        mark_runtime_running(
+            runtime_path,
+            project_dir=_base,
+            port=config.server.port,
+            mode="run",
+        )
+    except Exception:
+        logger.exception("Unable to write runtime diagnostics")
 
-    # Shutdown
-    if _tracker:
-        _tracker.stop()
-        logger.info("Tracker engine stopped")
-    clear_tracker()
+    try:
+        yield
+    finally:
+        if _tracker:
+            _tracker.stop()
+            logger.info("Tracker engine stopped")
+        clear_tracker()
+        try:
+            mark_runtime_stopped(runtime_path, reason="graceful")
+        except Exception:
+            logger.exception("Unable to update runtime diagnostics")
 
 
 def create_app() -> FastAPI:
@@ -77,7 +92,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="PC Time Tracker",
         description="Local Windows PC usage time tracker with REST API",
-        version="1.0.0",
+        version=__version__,
         lifespan=lifespan,
         docs_url="/docs" if config.server.enable_swagger else None,
         redoc_url=None,
@@ -106,11 +121,8 @@ def create_app() -> FastAPI:
     app.include_router(ai_reports.router, prefix="/api/v1")
     app.include_router(system.browser_router, prefix="/api/v1")
 
-    # Dashboard route
     if config.server.enable_dashboard:
-        @app.get("/", response_class=HTMLResponse)
-        async def dashboard():
-            return get_dashboard_html()
+        app.include_router(dashboard_router)
 
     logger.info("FastAPI app created with all routes registered")
     return app

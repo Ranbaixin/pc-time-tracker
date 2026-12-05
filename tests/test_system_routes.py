@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -79,3 +80,40 @@ def test_backup_routes_and_force_end_session(tmp_path, monkeypatch):
     assert system.list_backups()["data"]["count"] == 1
     assert sessions.force_end_current_session()["data"]["closed"] is True
     assert sessions.force_end_current_session()["error"] == "No active session to end"
+
+
+def test_status_adds_process_and_uptime_without_removing_existing_fields(tmp_path, monkeypatch):
+    init_db(str(tmp_path / "tracker.db"))
+    config = AppConfig()
+    config.database.path = str(tmp_path / "tracker.db")
+    config.logging.file = str(tmp_path / "tracker.log")
+    monkeypatch.setattr(system, "load_config", lambda: config)
+    monkeypatch.setattr(system.os, "getpid", lambda: 321)
+    monkeypatch.setattr(
+        system,
+        "tracker_snapshot",
+        lambda: {
+            "running": True,
+            "current_session_id": 1,
+            "current_process_name": "Code.exe",
+            "is_idle": False,
+            "last_poll_time": "2026-09-21 12:00:05",
+            "total_polls": 10,
+            "start_time": "2026-09-21 12:00:00",
+        },
+    )
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 9, 21, 12, 1, 0)
+
+    monkeypatch.setattr(system, "datetime", FixedDatetime)
+
+    result = system.get_status()["data"]
+
+    assert result["tracker_running"] is True
+    assert result["process_id"] == 321
+    assert result["uptime_seconds"] == 60
+    assert result["state_source"] == "tracker_runtime"
+    assert result["app_version"] == "1.1.0"
+    assert result["schema_version"] == 9

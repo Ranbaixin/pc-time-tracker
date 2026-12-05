@@ -2,6 +2,7 @@
 
 import atexit
 import logging
+from contextlib import nullcontext
 import threading
 import time
 from datetime import datetime, timedelta
@@ -9,7 +10,7 @@ from typing import Optional
 
 from .config import AppConfig
 from .database import get_db
-from .collection import CollectionRecorder
+from .collection import CollectionRecorder, settle_open_activities
 from . import windows_api as win
 
 logger = logging.getLogger(__name__)
@@ -110,37 +111,10 @@ class SessionManager:
         }
 
     def close_session(self, session_id: int, reason: str = "shutdown"):
-        """Close a session and all its open activities.
-
-        Uses the last activity time as end_time to avoid inflated durations
-        when tracker restarts days after the last actual usage."""
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        db = get_db()
-        with db.connect() as conn:
-            # Use the last activity time as session end (not "now")
-            # to avoid 35-hour sessions when tracker restarts after days
-            last_act = conn.execute(
-                "SELECT MAX(start_time) as ts FROM window_activity WHERE session_id = ?",
-                (session_id,),
-            ).fetchone()
-
-            # Compute session end: if last activity was recent (<10 min), use now;
-            # otherwise use last activity time to avoid huge session durations
-            end_time = now
-            if last_act and last_act["ts"]:
-                last_ts = datetime.strptime(last_act["ts"], "%Y-%m-%d %H:%M:%S")
-                gap = (datetime.now() - last_ts).total_seconds()
-                if gap > 600:  # More than 10 minutes since last activity
-                    end_time = last_ts.strftime("%Y-%m-%d %H:%M:%S")
-
-            # Close all open window_activity for this session
-            conn.execute(
-                "UPDATE window_activity SET end_time = ?, duration_seconds = "
-                "CAST((strftime('%s', ?) - strftime('%s', start_time)) AS INTEGER) "
-                "WHERE session_id = ? AND end_time IS NULL",
-                (end_time, end_time, session_id),
-            )
-            # Close the session
+        """Close a session and its activities using persisted sampling evidence."""
+        with get_db().connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            end_time = settle_open_activities(conn, session_id, datetime.now()).strftime(TIME_FORMAT)
             conn.execute(
                 "UPDATE sessions SET end_time = ?, is_active = 0 WHERE id = ?",
                 (end_time, session_id),
@@ -158,13 +132,9 @@ class ActivityRecorder:
     def start_at(
         self, session_id: int, process_name: str, window_title: str,
         process_path: Optional[str], tracking_mode: str, started_at: datetime,
-        source: str = "desktop",
+        source: str = "desktop", *, connection=None,
     ) -> int:
         """Insert a new activity row. Closes any lingering open activity first."""
-        # Safety: close any existing open activity before starting a new one
-        if self._current_activity_id is not None:
-            self.close_at(started_at)
-
         now = started_at.strftime(TIME_FORMAT)
 
         # Classify
@@ -172,19 +142,12 @@ class ActivityRecorder:
         clf = get_classifier()
         info = clf.classify(process_name, window_title, process_path or "", source)
 
-        db = get_db()
-        with db.connect() as conn:
+        with (nullcontext(connection) if connection is not None else get_db().connect()) as conn:
+            if connection is None:
+                conn.execute("BEGIN IMMEDIATE")
+            self.close_at(started_at, connection=conn)
             if source in {"desktop", "system"}:
-                conn.execute(
-                    """UPDATE window_activity
-                       SET end_time = CASE WHEN start_time > ? THEN start_time ELSE ? END,
-                           duration_seconds = MAX(0, CAST(
-                               strftime('%s', CASE WHEN start_time > ? THEN start_time ELSE ? END)
-                               - strftime('%s', start_time) AS INTEGER))
-                       WHERE session_id = ? AND end_time IS NULL
-                         AND COALESCE(source, 'desktop') IN ('desktop', 'system')""",
-                    (now, now, now, now, session_id),
-                )
+                settle_open_activities(conn, session_id, started_at)
             cursor = conn.execute(
                 """INSERT INTO window_activity
                    (session_id, window_title, process_name, process_path,
@@ -202,15 +165,14 @@ class ActivityRecorder:
             self._current_activity_id = cursor.lastrowid
         return self._current_activity_id
 
-    def close_at(self, ended_at: datetime) -> Optional[dict]:
+    def close_at(self, ended_at: datetime, *, connection=None) -> Optional[dict]:
         """Close the current open activity. Returns the closed row or None.
         Also verifies the activity exists and is still open to prevent duplicate closes."""
         if self._current_activity_id is None:
             return None
 
         now = ended_at.strftime(TIME_FORMAT)
-        db = get_db()
-        with db.connect() as conn:
+        with (nullcontext(connection) if connection is not None else get_db().connect()) as conn:
             # Verify row still exists and is open
             existing = conn.execute(
                 "SELECT id, start_time, end_time FROM window_activity WHERE id = ?",
@@ -263,12 +225,11 @@ class ActivityRecorder:
                 (window_title, self._current_activity_id),
             )
 
-    def increment_interaction(self):
+    def increment_interaction(self, *, connection=None):
         """Increment the interaction count for the current activity."""
         if self._current_activity_id is None:
             return
-        db = get_db()
-        with db.connect() as conn:
+        with (nullcontext(connection) if connection is not None else get_db().connect()) as conn:
             conn.execute(
                 "UPDATE window_activity SET interaction_count = interaction_count + 1 "
                 "WHERE id = ? AND end_time IS NULL",
@@ -299,11 +260,10 @@ class TrackerEngine:
         # Tracking state
         self._previous_process: Optional[str] = None
         self._previous_title: Optional[str] = None
-        self._previous_idle_ticks: int = 0
-        self._idle_since: Optional[str] = None
         self._last_poll_monotonic: Optional[float] = None
         self._last_poll_wall_time: Optional[datetime] = None
-        self._idle_active = False
+        self._sampling_interrupted = False
+        self._segment_start: datetime | None = None
 
     def start(self):
         """Start the tracker in a background thread."""
@@ -376,194 +336,122 @@ class TrackerEngine:
             except Exception:
                 logger.exception("Error in tracker loop — continuing")
                 self.collection.interrupt()
+                self._sampling_interrupted = True
+                self._stop_event.wait(0.1)
 
         # Clean shutdown
         self._shutdown()
 
     def _poll_once(self, session_id: int):
         now = self.clock.now()
-        tracker_cfg = self.config.tracker
-        idle_ticks = self.windows.get_last_input_ticks()
-        idle_threshold_ms = tracker_cfg.idle_threshold_seconds * 1000
-        is_idle = tracker_cfg.idle_detection_enabled and idle_ticks > idle_threshold_ms
-        self.state.update(is_idle=is_idle)
-
-        if is_idle:
-            if not self._idle_active:
-                idle_start = now - timedelta(milliseconds=idle_ticks)
-                self.activity_recorder.close_at(idle_start)
-                self.activity_recorder.start_at(
-                    session_id, "[System Idle]", "User idle", None,
-                    tracker_cfg.tracking_mode, idle_start, source="system",
-                )
-                self._idle_active = True
-                self._previous_process = None
-                self._previous_title = None
-                self._idle_since = idle_start.strftime(TIME_FORMAT)
-            self._previous_idle_ticks = idle_ticks
-            self._mark_poll(now, session_id, "idle")
-            return
-
-        if self._idle_active:
-            self.activity_recorder.close_at(now)
-            self._idle_active = False
-        self._previous_idle_ticks = idle_ticks
-        self._idle_since = None
-
-        hwnd = self.windows.get_foreground_window()
-        title = self.windows.get_window_text(hwnd) or ""
-        if not title.strip():
-            if tracker_cfg.ignore_windows_with_empty_title:
-                self.activity_recorder.close_at(now)
-                self._previous_process = None
-                self._previous_title = None
-                self._mark_poll(now, session_id, "filtered")
-                return
-            title = "[No Title]"
-        pid = self.windows.get_window_process_id(hwnd)
-        process_name = self.windows.get_process_name(pid)
-
-        if process_name != self._previous_process or title != self._previous_title:
-            self.activity_recorder.close_at(now)
-            self.activity_recorder.start_at(
-                session_id, process_name, title, self.windows.get_process_path(pid),
-                tracker_cfg.tracking_mode, now,
-            )
-            self._previous_process = process_name
-            self._previous_title = title
-            self.state.update(
-                current_window_title=title,
-                current_process_name=process_name,
-                current_activity_since=now.strftime(TIME_FORMAT),
-            )
-        elif tracker_cfg.tracking_mode == "interactive" and (
-            idle_ticks < tracker_cfg.poll_interval_seconds * 1000
-        ):
-            self.activity_recorder.increment_interaction()
-        self._mark_poll(now, session_id, "active")
-
-    def _mark_poll(self, now: datetime, session_id: int, observation: str):
         cfg = self.config.tracker
-        self.collection.record(
-            now, session_id, observation,
-            cfg.poll_interval_seconds * cfg.sleep_gap_threshold_multiplier,
-        )
-        self._last_poll_wall_time = now
-        self._last_poll_monotonic = self.clock.monotonic()
-        with get_db().connect() as conn:
-            conn.execute(
-                "UPDATE sessions SET last_poll_time = ? WHERE id = ?",
-                (now.strftime(TIME_FORMAT), session_id),
+        idle_ticks = self.windows.get_last_input_ticks()
+        segment_start = self._segment_start or now
+        title = process = path = None
+        started_at = now
+
+        if cfg.idle_detection_enabled and idle_ticks > cfg.idle_threshold_seconds * 1000:
+            observation = "idle"
+            process, title = "[System Idle]", "User idle"
+            started_at = max(segment_start, now - timedelta(milliseconds=idle_ticks))
+        else:
+            hwnd = self.windows.get_foreground_window()
+            title = self.windows.get_window_text(hwnd) or ""
+            if not title.strip() and cfg.ignore_windows_with_empty_title:
+                observation = "filtered"
+                title = None
+            else:
+                observation = "active"
+                title = title if title.strip() else "[No Title]"
+                pid = self.windows.get_window_process_id(hwnd)
+                process = self.windows.get_process_name(pid)
+
+        changed = (process, title) != (self._previous_process, self._previous_title)
+        if changed and observation == "active":
+            path = self.windows.get_process_path(pid)
+
+        recorder = self.activity_recorder
+        previous_activity = recorder.current_activity_id
+
+        def write_activity(conn):
+            if changed and observation == "filtered":
+                recorder.close_at(now, connection=conn)
+            elif changed:
+                recorder.start_at(
+                    session_id, process, title, path, cfg.tracking_mode, started_at,
+                    source="system" if observation == "idle" else "desktop", connection=conn,
+                )
+            elif observation == "active" and cfg.tracking_mode == "interactive" and (
+                idle_ticks < cfg.poll_interval_seconds * 1000
+            ):
+                recorder.increment_interaction(connection=conn)
+
+        try:
+            self.collection.record(
+                now, session_id, observation,
+                cfg.poll_interval_seconds * cfg.sleep_gap_threshold_multiplier,
+                write_activity=write_activity,
             )
+        except Exception:
+            recorder._current_activity_id = previous_activity
+            raise
+
+        self._previous_process, self._previous_title = process, title
+        self._segment_start = segment_start
+        self._last_poll_wall_time = now
+        self._last_poll_monotonic = self.collection.last_monotonic
+        self._sampling_interrupted = False
         snapshot = self.state.snapshot()
         self.state.update(
+            is_idle=observation == "idle",
+            current_window_title=title if observation == "active" else None,
+            current_process_name=process if observation == "active" else None,
+            current_activity_since=(
+                (now.strftime(TIME_FORMAT) if changed else snapshot["current_activity_since"])
+                if observation == "active" else None
+            ),
             last_poll_time=now.strftime(TIME_FORMAT),
             total_polls=snapshot["total_polls"] + 1,
         )
 
     def _recover_stale_activity(self, session_id: int) -> None:
-        """Close a pre-start open row at the persisted heartbeat.
-
-        The remaining offline interval is system sleep, never foreground use.
-        """
-        now = self.clock.now()
-        db = get_db()
-        with db.connect() as conn:
-            activity = conn.execute(
-                """SELECT id, start_time FROM window_activity
-                   WHERE session_id = ? AND end_time IS NULL
-                     AND COALESCE(source, 'desktop') IN ('desktop', 'system')
-                   ORDER BY id DESC LIMIT 1""",
-                (session_id,),
-            ).fetchone()
-            if activity is None:
-                return
-
-            session = conn.execute(
-                "SELECT last_poll_time FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()
-            started_at = datetime.strptime(activity["start_time"], TIME_FORMAT)
-            heartbeat = None
-            if session and session["last_poll_time"]:
-                heartbeat = datetime.strptime(session["last_poll_time"], TIME_FORMAT)
-            if heartbeat is None:
-                heartbeat = started_at + timedelta(
-                    seconds=self.config.tracker.poll_interval_seconds
-                )
-            ended_at = max(started_at, min(heartbeat, now))
-            ended_text = ended_at.strftime(TIME_FORMAT)
-            conn.execute(
-                """UPDATE window_activity SET end_time = ?, duration_seconds =
-                       CAST(strftime('%s', ?) - strftime('%s', start_time) AS INTEGER)
-                   WHERE id = ? AND end_time IS NULL""",
-                (ended_text, ended_text, activity["id"]),
-            )
-
-            threshold = (
-                self.config.tracker.poll_interval_seconds
-                * self.config.tracker.sleep_gap_threshold_multiplier
-            )
-            if (now - ended_at).total_seconds() > threshold:
-                now_text = now.strftime(TIME_FORMAT)
-                conn.execute(
-                    """INSERT INTO window_activity
-                       (session_id, window_title, process_name, start_time, end_time,
-                        duration_seconds, tracking_mode, source)
-                       VALUES (?, 'Recovered offline gap', '[System Sleep]', ?, ?,
-                         CAST(strftime('%s', ?) - strftime('%s', ?) AS INTEGER), ?, 'system')""",
-                    (
-                        session_id, ended_text, now_text, now_text, ended_text,
-                        self.config.tracker.tracking_mode,
-                    ),
-                )
+        """Close orphaned rows. The following gap has no sampling evidence."""
+        with get_db().connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            settle_open_activities(conn, session_id, self.clock.now())
 
     def _detect_sleep(self, session_id: int | None = None) -> bool:
-        """Detect if the system went to sleep since the last poll.
-        Also detects multi-day gaps (system shutdown/reboot) and cleans up stale activities."""
-        current_monotonic = self.clock.monotonic()
-        current_wall = self.clock.now()
+        """Break continuity on a clock discontinuity, failed poll or long gap."""
         if self._last_poll_monotonic is None or self._last_poll_wall_time is None:
-            self._last_poll_monotonic = current_monotonic
-            self._last_poll_wall_time = current_wall
             return False
-
-        gap = current_monotonic - self._last_poll_monotonic
+        now = self.clock.now()
+        monotonic_gap = self.clock.monotonic() - self._last_poll_monotonic
+        wall_gap = (now - self._last_poll_wall_time).total_seconds()
         threshold = (
             self.config.tracker.poll_interval_seconds
             * self.config.tracker.sleep_gap_threshold_multiplier
         )
+        previous_session = self.collection.last_session
+        if (
+            not self._sampling_interrupted
+            and threshold == self.collection.last_tolerance
+            and (session_id is None or session_id == previous_session)
+            and 0 <= monotonic_gap <= threshold
+            and 0 <= wall_gap <= threshold
+        ):
+            return False
 
-        if gap > threshold:
-            logger.info(f"Gap detected — gap={gap:.0f}s threshold={threshold:.0f}s")
-
-            # Close any lingering open activity
-            sleep_start = self._last_poll_wall_time
-            self.activity_recorder.close_at(sleep_start)
-            self._previous_process = None
-            self._previous_title = None
-            self._idle_active = False
-            if session_id is None:
-                session = self.session_mgr.get_active_session()
-                session_id = session["id"] if session else None
-            if session_id is not None:
-                db = get_db()
-                with db.connect() as conn:
-                    conn.execute(
-                        """INSERT INTO window_activity
-                           (session_id, window_title, process_name, start_time, end_time,
-                            duration_seconds, tracking_mode, source)
-                           VALUES (?, ?, '[System Sleep]', ?, ?,
-                               CAST((strftime('%s', ?) - strftime('%s', ?)) AS INTEGER),
-                               ?, 'system')""",
-                        (session_id, f"System sleep ({gap:.0f}s)",
-                         sleep_start.strftime(TIME_FORMAT), current_wall.strftime(TIME_FORMAT),
-                         current_wall.strftime(TIME_FORMAT), sleep_start.strftime(TIME_FORMAT),
-                         self.config.tracker.tracking_mode),
-                    )
-            self._last_poll_monotonic = current_monotonic
-            self._last_poll_wall_time = current_wall
-            return True
-        return False
+        if previous_session is not None:
+            with get_db().connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                settle_open_activities(conn, previous_session, max(now, self._last_poll_wall_time))
+        self.collection.interrupt()
+        self._previous_process = None
+        self._previous_title = None
+        self._segment_start = None
+        self._last_poll_monotonic = None
+        self._last_poll_wall_time = None
+        return True
 
     def _sleep_until_next_poll(self, t0: float, interval: float):
         """Sleep for the remaining time in this poll cycle."""
@@ -580,7 +468,6 @@ class TrackerEngine:
         """Clean shutdown: close activity, session, and backup database."""
         try:
             self.collection.interrupt()
-            self.activity_recorder.close_activity()
             session = self.session_mgr.get_active_session()
             if session:
                 self.session_mgr.close_session(session["id"], reason="tracker_shutdown")
@@ -588,7 +475,7 @@ class TrackerEngine:
             try:
                 from .backup import backup_database
                 backup_database(
-                    self.config.database.path, keep=self.config.logging.backup_count
+                    get_db().db_path, keep=self.config.logging.backup_count
                 )
             except Exception:
                 pass

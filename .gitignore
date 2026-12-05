@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+.venv/
 data/tracker.db*
 logs/
 .env
@@ -7,6 +8,8 @@ logs/
 .pytest_cache/
 data/backups/
 data/config.json
+data/runtime.json
+data/runtime-*.tmp
 data/PCTimeTracker-autostart.vbs
 data/PCTimeTracker-autostart.tmp
 *.bak

@@ -28,16 +28,62 @@ def test_report_bounds_cover_supported_ranges():
     now = datetime(2026, 7, 22, 15, 30)
 
     today = report_bounds("today", now)
+    yesterday = report_bounds("yesterday", now)
+    yesterday_today = report_bounds("yesterday_today", now)
     seven = report_bounds("recent_7_days", now)
     thirty = report_bounds("recent_30_days", now)
 
     assert today.current_start == datetime(2026, 7, 22)
     assert today.comparison_start == datetime(2026, 7, 21)
     assert today.comparison_end == datetime(2026, 7, 21, 15, 30)
+    assert yesterday.current_start == datetime(2026, 7, 21)
+    assert yesterday.current_end == datetime(2026, 7, 22)
+    assert yesterday.comparison_start == datetime(2026, 7, 20)
+    assert yesterday.comparison_end == datetime(2026, 7, 21)
+    assert yesterday_today.current_start == datetime(2026, 7, 21)
+    assert yesterday_today.current_end == now
+    assert yesterday_today.comparison_start == datetime(2026, 7, 14)
+    assert yesterday_today.comparison_end == datetime(2026, 7, 21)
     assert seven.current_start == datetime(2026, 7, 16)
     assert seven.comparison_start == datetime(2026, 7, 9)
     assert thirty.current_start == datetime(2026, 6, 23)
     assert thirty.comparison_start == datetime(2026, 5, 24)
+
+
+def test_yesterday_today_scales_previous_seven_day_average(tmp_path: Path):
+    init_db(str(tmp_path / "tracker.db"))
+    with get_db().connect() as conn:
+        sid = conn.execute(
+            "INSERT INTO sessions(start_time,is_active) VALUES ('2026-07-01 00:00:00',0)"
+        ).lastrowid
+        for day in range(14, 21):
+            conn.execute(
+                """INSERT INTO window_activity(
+                   session_id,process_name,window_title,start_time,end_time,
+                   duration_seconds,source,category)
+                   VALUES (?, 'Code.exe', 'baseline', ?, ?, 100, 'desktop', '开发')""",
+                (sid, f"2026-07-{day:02d} 10:00:00", f"2026-07-{day:02d} 10:01:40"),
+            )
+        conn.execute(
+            """INSERT INTO window_activity(
+               session_id,process_name,window_title,start_time,end_time,
+               duration_seconds,source,category)
+               VALUES (?, 'Code.exe', 'current', '2026-07-21 10:00:00',
+               '2026-07-21 10:00:50', 50, 'desktop', '开发')""",
+            (sid,),
+        )
+
+    result = build_report_payload(
+        "yesterday_today", now=datetime(2026, 7, 22, 12, 0)
+    )
+
+    assert result["comparison"]["active_seconds"] == 150
+    assert result["comparison"]["window_switches"] == 2
+    assert result["comparison"]["top_apps"] == [{"name": "Code.exe", "seconds": 150}]
+    assert result["comparison"]["normalization"] == {
+        "source_days": 7,
+        "target_seconds": 129600,
+    }
 
 
 def test_payload_uses_normalized_duration_and_bounded_clean_titles(tmp_path: Path):
@@ -92,7 +138,7 @@ def test_all_history_compacts_daily_trend(tmp_path: Path):
     assert payload["current"]["yearly_active_seconds"]["2020"] == 60
 
 
-def test_payload_hash_is_stable_within_same_minute(tmp_path: Path):
+def test_payload_hash_is_stable_when_only_query_time_changes(tmp_path: Path):
     init_db(str(tmp_path / "tracker.db"))
     with get_db().connect() as conn:
         sid = conn.execute(
@@ -109,4 +155,5 @@ def test_payload_hash_is_stable_within_same_minute(tmp_path: Path):
     second = build_report_payload("today", now=datetime(2026, 7, 22, 10, 5, 50))
 
     assert first["payload_hash"] == second["payload_hash"]
-    assert first["range_end"] == "2026-07-22 10:05:00"
+    assert first["range_end"] == "2026-07-22 10:05:10"
+    assert second["range_end"] == "2026-07-22 10:05:50"

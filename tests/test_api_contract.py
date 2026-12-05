@@ -42,11 +42,20 @@ def make_client(tmp_path, monkeypatch):
 def test_read_api_contracts_share_normalized_totals(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
 
-    summary = client.get("/api/v1/stats/summary").json()["data"]
-    context = client.get("/api/v1/agent/context").json()["data"]
+    summary_response = client.get("/api/v1/stats/summary")
+    context_response = client.get("/api/v1/agent/context")
+    sites_response = client.get("/api/v1/stats/sites?date=today&limit=10")
+
+    assert summary_response.status_code == 200
+    assert context_response.status_code == 200
+    assert sites_response.status_code == 200
+
+    summary = summary_response.json()["data"]
+    context = context_response.json()["data"]
 
     assert summary["total_seconds"] == 600
     assert context["today_summary"]["total_seconds"] == 600
+    assert context["top_sites"] == []
     assert len(client.get("/api/v1/stats/timeline").json()["data"]["timeline"]) == 24
     assert client.get("/api/v1/stats/categories").status_code == 200
     assert client.get("/api/v1/stats/sites").status_code == 200
@@ -68,7 +77,7 @@ def test_session_activity_agent_and_status_contracts(tmp_path, monkeypatch):
     prompt = client.get("/api/v1/agent/prompt").json()["data"]
     assert prompt["scenario"] == "daily_review"
     status = client.get("/api/v1/status").json()["data"]
-    assert status["schema_version"] == 8
+    assert status["schema_version"] == 9
 
 
 def test_classification_rule_lifecycle(tmp_path, monkeypatch):
@@ -82,3 +91,16 @@ def test_classification_rule_lifecycle(tmp_path, monkeypatch):
     assert len(rules) == 1
     rule_id = rules[0]["id"]
     assert client.delete(f"/api/v1/classifications/{rule_id}").status_code == 200
+
+
+def test_invalid_statistics_dates_are_client_errors(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    for path in (
+        "/summary?date=2026-02-29",
+        "/daily?date_from=2026-01-01&date_to=2026-04-02",
+        "/daily?date_from=2026-02-01&date_to=2026-01-01",
+        "/processes?date_from=2026-01-01",
+        "/sites?date_from=2026-02-01&date_to=2026-01-01",
+    ):
+        assert client.get("/api/v1/stats" + path).status_code == 422
+    assert client.get("/api/v1/stats/sites?date_from=2000-01-01&date_to=2026-01-01").status_code == 200
