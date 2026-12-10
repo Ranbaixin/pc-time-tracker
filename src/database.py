@@ -61,7 +61,7 @@ CREATE INDEX IF NOT EXISTS idx_wact_start      ON window_activity(start_time);
 CREATE INDEX IF NOT EXISTS idx_wact_range      ON window_activity(start_time, end_time);
 """
 
-LATEST_SCHEMA_VERSION = 8
+LATEST_SCHEMA_VERSION = 9
 
 MIGRATION_V2_SQL = """
 CREATE INDEX IF NOT EXISTS idx_wact_end ON window_activity(end_time);
@@ -178,6 +178,134 @@ class Database:
                 )
 
         with self.connect() as conn:
+            has_v3 = conn.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = 3"
+            ).fetchone()
+        if not has_v3:
+            if existed and had_legacy_schema:
+                from .backup import backup_database
+
+                backup_database(
+                    self.db_path,
+                    path.parent / "backups",
+                    name_prefix="tracker-pre-migration-v3",
+                )
+            with self.connect() as conn:
+                safe_add_column(conn, "sessions", "last_poll_time", "TEXT")
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES (3, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
+        with self.connect() as conn:
+            has_v4 = conn.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = 4"
+            ).fetchone()
+        if not has_v4:
+            if existed and had_legacy_schema:
+                from .backup import backup_database
+
+                backup_database(
+                    self.db_path,
+                    path.parent / "backups",
+                    name_prefix="tracker-pre-migration-v4",
+                )
+            with self.connect() as conn:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ai_reports (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        report_range TEXT NOT NULL,
+                        range_start TEXT NOT NULL,
+                        range_end TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        generated_at TEXT NOT NULL,
+                        payload_hash TEXT NOT NULL,
+                        report_markdown TEXT NOT NULL,
+                        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                        completion_tokens INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_reports_range_generated "
+                    "ON ai_reports(report_range, generated_at DESC)"
+                )
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_reports_payload "
+                    "ON ai_reports(report_range, payload_hash)"
+                )
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES (4, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
+        with self.connect() as conn:
+            has_v5 = conn.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = 5"
+            ).fetchone()
+        if not has_v5:
+            if existed and had_legacy_schema:
+                from .backup import backup_database
+
+                backup_database(
+                    self.db_path,
+                    path.parent / "backups",
+                    name_prefix="tracker-pre-migration-v5",
+                )
+            with self.connect() as conn:
+                safe_add_column(
+                    conn, "ai_reports", "detail_level",
+                    "TEXT NOT NULL DEFAULT 'standard'",
+                )
+                conn.execute("DROP INDEX IF EXISTS idx_ai_reports_payload")
+                conn.execute(
+                    "CREATE UNIQUE INDEX idx_ai_reports_payload "
+                    "ON ai_reports(report_range, detail_level, payload_hash)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_ai_reports_range_detail_generated "
+                    "ON ai_reports(report_range, detail_level, generated_at DESC)"
+                )
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES (5, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
+        with self.connect() as conn:
+            has_v6 = conn.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = 6"
+            ).fetchone()
+        if not has_v6:
+            if existed and had_legacy_schema:
+                from .backup import backup_database
+
+                backup_database(
+                    self.db_path,
+                    path.parent / "backups",
+                    name_prefix="tracker-pre-migration-v6",
+                )
+            with self.connect() as conn:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ai_chat_messages (
+                        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                        report_id       INTEGER NOT NULL,
+                        role            TEXT    NOT NULL CHECK(role IN ('user', 'assistant')),
+                        content         TEXT    NOT NULL,
+                        created_at      TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+                        prompt_tokens   INTEGER NOT NULL DEFAULT 0,
+                        completion_tokens INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY (report_id) REFERENCES ai_reports(id) ON DELETE CASCADE
+                    )
+                """)
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_chat_report "
+                    "ON ai_chat_messages(report_id, created_at)"
+                )
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, applied_at) VALUES (6, ?)",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+                )
+
+        with self.connect() as conn:
             has_v7 = conn.execute(
                 "SELECT 1 FROM schema_migrations WHERE version = 7"
             ).fetchone()
@@ -206,6 +334,28 @@ class Database:
             with self.connect() as conn:
                 conn.execute("CREATE TABLE IF NOT EXISTS browser_receipts (event_id TEXT PRIMARY KEY, payload_hash TEXT NOT NULL)")
                 conn.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (8, ?)",
+                             (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
+
+        with self.connect() as conn:
+            has_v9 = conn.execute("SELECT 1 FROM schema_migrations WHERE version = 9").fetchone()
+        if not has_v9:
+            if existed and had_legacy_schema:
+                from .backup import backup_database
+
+                backup_database(self.db_path, path.parent / "backups",
+                                name_prefix="tracker-pre-migration-v9")
+            with self.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("SELECT 1 FROM schema_migrations WHERE version = 9").fetchone():
+                    return
+                safe_add_column(conn, "ai_reports", "provider_key", "TEXT NOT NULL DEFAULT ''")
+                safe_add_column(conn, "ai_reports", "payload_version", "INTEGER NOT NULL DEFAULT 1")
+                conn.execute("DROP INDEX IF EXISTS idx_ai_reports_payload")
+                conn.execute(
+                    """CREATE UNIQUE INDEX idx_ai_reports_payload ON ai_reports(
+                       report_range, detail_level, model, provider_key, payload_version, payload_hash)"""
+                )
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (9, ?)",
                              (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))
 
     def schema_version(self) -> int:

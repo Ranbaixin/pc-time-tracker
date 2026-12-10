@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from ..statistics import activity_timeline, browser_timeline, day_bounds
 
@@ -16,6 +16,30 @@ def _resolve_date(date_str: str) -> str:
     if date_str and date_str.lower() == "today":
         return datetime.now().strftime("%Y-%m-%d")
     return date_str or datetime.now().strftime("%Y-%m-%d")
+
+
+def _date_bounds(value: str) -> tuple[datetime, datetime]:
+    try:
+        start, end = day_bounds(value)
+        if start.date().isoformat() != value:
+            raise ValueError(value)
+        return start, end
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail="日期须为有效的 YYYY-MM-DD") from exc
+
+
+def _range_names(date_from, date_to, default_from, default_to):
+    if (date_from is None) != (date_to is None):
+        raise HTTPException(status_code=422, detail="须同时指定起止日期")
+    return (default_from, default_to) if date_from is None else (date_from, date_to)
+
+
+def _range_bounds(date_from, date_to):
+    start, _ = _date_bounds(date_from)
+    last, end = _date_bounds(date_to)
+    if last < start:
+        raise HTTPException(status_code=422, detail="结束日期早于开始日期")
+    return start, end
 
 
 def _active(items):
@@ -36,7 +60,7 @@ def _group_seconds(items, attribute: str):
 @router.get("/summary")
 def get_summary(date: str = Query(default="today", description="Date in YYYY-MM-DD or 'today'")):
     date = _resolve_date(date)
-    start, end = day_bounds(date)
+    start, end = _date_bounds(date)
     timeline = activity_timeline(start, end)
     active = _active(timeline)
     total_seconds = sum(x.duration_seconds for x in active)
@@ -63,13 +87,15 @@ def get_daily_stats(
     date_from: str = Query(default=None),
     date_to: str = Query(default=None),
 ):
-    if not (date_from and date_to):
-        date_to = datetime.now().strftime("%Y-%m-%d")
-        date_from = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
-    current = datetime.strptime(date_from, "%Y-%m-%d")
-    last = datetime.strptime(date_to, "%Y-%m-%d")
+    now = datetime.now()
+    date_from, date_to = _range_names(
+        date_from, date_to, (now - timedelta(days=days - 1)).date().isoformat(), now.date().isoformat()
+    )
+    current, limit = _range_bounds(date_from, date_to)
+    if (limit - current).days > 90:
+        raise HTTPException(status_code=422, detail="逐日明细最多查询 90 个自然日")
     result = []
-    while current <= last:
+    while current < limit:
         start, end = current, current + timedelta(days=1)
         timeline = activity_timeline(start, end)
         active = _active(timeline)
@@ -92,10 +118,9 @@ def get_top_processes(
     date_to: str = Query(default=None),
     limit: int = Query(default=10, ge=1, le=50),
 ):
-    if not (date_from and date_to):
-        date_from = date_to = _resolve_date(date)
-    start = datetime.strptime(date_from, "%Y-%m-%d")
-    end = datetime.strptime(date_to, "%Y-%m-%d") + timedelta(days=1)
+    fallback = _resolve_date(date)
+    date_from, date_to = _range_names(date_from, date_to, fallback, fallback)
+    start, end = _range_bounds(date_from, date_to)
     active = _active(activity_timeline(start, end))
     total = sum(x.duration_seconds for x in active)
     totals, ids = _group_seconds(active, "process_name")
@@ -114,7 +139,7 @@ def get_top_processes(
 @router.get("/timeline")
 def get_timeline(date: str = Query(default="today")):
     date = _resolve_date(date)
-    start, end = day_bounds(date)
+    start, end = _date_bounds(date)
     active = _active(activity_timeline(start, end))
     hours = []
     for hour in range(24):
@@ -134,7 +159,7 @@ def get_timeline(date: str = Query(default="today")):
 @router.get("/categories")
 def get_categories(date: str = Query(default="today")):
     date = _resolve_date(date)
-    start, end = day_bounds(date)
+    start, end = _date_bounds(date)
     active = _active(activity_timeline(start, end))
     categories, category_ids = _group_seconds(active, "category")
     sub_categories, _ = _group_seconds(active, "sub_category")
@@ -146,14 +171,20 @@ def get_categories(date: str = Query(default="today")):
 
 
 @router.get("/sites")
-def get_sites(date: str = Query(default="today"), limit: int = Query(default=20, ge=1, le=100)):
-    date = _resolve_date(date)
-    start, end = day_bounds(date)
+def get_sites(
+    date: str = Query(default="today"),
+    date_from: str = Query(default=None),
+    date_to: str = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    fallback = _resolve_date(date)
+    date_from, date_to = _range_names(date_from, date_to, fallback, fallback)
+    start, end = _range_bounds(date_from, date_to)
     items = _active(browser_timeline(start, end))
     totals, ids = _group_seconds(items, "site_name")
     all_seconds = sum(totals.values())
     ordered = sorted(totals.items(), key=lambda x: (-x[1], x[0]))[:limit]
-    return {"data": {"date": date, "sites": [
+    return {"data": {"date": date_from, "date_to": date_to, "sites": [
         {"name": name, "total_seconds": seconds,
          "percentage": round(seconds / all_seconds * 100, 1) if all_seconds else 0,
          "visits": len(ids[name])}
@@ -181,7 +212,7 @@ def get_keywords(days: int = Query(default=7, ge=1, le=90),
 
 def _dimension_response(date: str, attribute: str, output_key: str):
     resolved = _resolve_date(date)
-    start, end = day_bounds(resolved)
+    start, end = _date_bounds(resolved)
     items = _active(browser_timeline(start, end) if attribute == "content_type"
                     else activity_timeline(start, end))
     totals, ids = _group_seconds(items, attribute)

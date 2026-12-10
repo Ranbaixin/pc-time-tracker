@@ -10,6 +10,7 @@ from ..config import load_config
 from ..windows_api import get_file_size_bytes
 from ..database import get_db
 from ..runtime import tracker_snapshot
+from ..version import __version__
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -33,6 +34,14 @@ def get_status():
     config = load_config()
 
     snapshot = tracker_snapshot()
+    now = datetime.now()
+    uptime_seconds = None
+    if snapshot.get("start_time"):
+        try:
+            started = datetime.strptime(snapshot["start_time"], "%Y-%m-%d %H:%M:%S")
+            uptime_seconds = max(0, int((now - started).total_seconds()))
+        except (TypeError, ValueError):
+            uptime_seconds = None
 
     db_size = get_file_size_bytes(config.database.path)
     log_size = get_file_size_bytes(config.logging.file)
@@ -46,10 +55,14 @@ def get_status():
             "last_poll_time": snapshot.get("last_poll_time"),
             "total_polls": snapshot.get("total_polls", 0),
             "start_time": snapshot.get("start_time"),
+            "process_id": os.getpid(),
+            "uptime_seconds": uptime_seconds,
+            "state_source": "tracker_runtime" if snapshot.get("running") else "api_process",
+            "app_version": __version__,
             "poll_interval": config.tracker.poll_interval_seconds,
             "database_size_bytes": db_size,
             "log_file_size_bytes": log_size,
-            "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "server_time": now.strftime("%Y-%m-%d %H:%M:%S"),
             "schema_version": get_db().schema_version(),
         }
     }

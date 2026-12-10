@@ -102,7 +102,6 @@ def load_config(base_dir: Optional[Path] = None) -> AppConfig:
     if not user_path.exists():
         user_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(default_path, user_path)
-        return AppConfig(**defaults)
 
     # Merge user overrides
     with open(user_path, "r", encoding="utf-8") as f:

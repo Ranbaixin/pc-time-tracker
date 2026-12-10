@@ -4,6 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ..collection import get_collection_quality, sample_cutoff, session_sample, settle_open_activities
 from ..database import get_db
 from ..statistics import activity_timeline
 
@@ -42,6 +43,8 @@ def list_sessions(
 def get_current_session():
     """Get the current active session with live elapsed time."""
     db = get_db()
+    now = datetime.now()
+    quality = get_collection_quality(now, windows={"current": (now, now)})
     with db.connect() as conn:
         session = conn.execute(
             "SELECT * FROM sessions WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
@@ -54,7 +57,10 @@ def get_current_session():
 
         # Calculate elapsed time
         start_dt = datetime.strptime(s["start_time"], "%Y-%m-%d %H:%M:%S")
-        elapsed = int((datetime.now() - start_dt).total_seconds())
+        sample = session_sample(conn, s["id"])
+        cutoff = sample_cutoff(now, sample["sample"], sample["end_time"])
+        live = quality["freshness"] == "fresh" and quality["last_session_id"] == s["id"]
+        elapsed = max(0, int(((now if live else cutoff or start_dt) - start_dt).total_seconds()))
 
         # Get current active window
         active_window = None
@@ -65,7 +71,7 @@ def get_current_session():
             (s["id"],),
         ).fetchone()
 
-        if current_activity:
+        if live and quality["last_observation"] == "active" and current_activity:
             a = dict(current_activity)
             active_window = {
                 "process_name": a["process_name"],
@@ -79,6 +85,8 @@ def get_current_session():
                 "start_time": s["start_time"],
                 "elapsed_seconds": elapsed,
                 "active_window": active_window,
+                "collection_live": live,
+                "observation": quality["last_observation"] if live else None,
                 "is_active": True,
                 "boot_time": s.get("boot_time"),
             }
@@ -135,9 +143,10 @@ def get_session(session_id: int):
 def force_end_current_session():
     """Force-close the current active session."""
     db = get_db()
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now()
 
     with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         session = conn.execute(
             "SELECT * FROM sessions WHERE is_active = 1 ORDER BY id DESC LIMIT 1"
         ).fetchone()
@@ -147,18 +156,10 @@ def force_end_current_session():
 
         s = dict(session)
 
-        # Close activities
-        conn.execute(
-            """UPDATE window_activity SET end_time = ?,
-               duration_seconds = CAST((strftime('%s', ?) - strftime('%s', start_time)) AS INTEGER)
-               WHERE session_id = ? AND end_time IS NULL""",
-            (now, now, s["id"]),
-        )
-
-        # Close session
+        end_time = settle_open_activities(conn, s["id"], now).strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
             "UPDATE sessions SET end_time = ?, is_active = 0 WHERE id = ?",
-            (now, s["id"]),
+            (end_time, s["id"]),
         )
 
-    return {"data": {"session_id": s["id"], "end_time": now, "closed": True}}
+    return {"data": {"session_id": s["id"], "end_time": end_time, "closed": True}}
