@@ -1,5 +1,5 @@
 from src.database import get_db, init_db
-from src.routes.stats import get_daily_stats, get_summary, get_timeline
+from src.routes.stats import get_categories, get_daily_stats, get_summary, get_timeline
 from src.routes.sessions import get_session
 
 
@@ -83,3 +83,46 @@ def test_session_breakdown_uses_normalized_timeline(tmp_path):
         "total_seconds": 1500,
         "percentage": 100.0,
     }]
+
+
+def test_categories_include_app_breakdown_from_same_active_intervals(tmp_path):
+    seed(tmp_path)
+    with get_db().connect() as conn:
+        conn.execute(
+            """INSERT INTO window_activity(session_id,process_name,start_time,end_time,category,source)
+               VALUES (1,'edge.exe','2026-07-13 00:20:00','2026-07-13 00:22:00','浏览','desktop'),
+                      (1,'edge.exe','2026-07-13 00:22:00','2026-07-13 00:23:00','其他','desktop'),
+                      (1,'chrome.exe','2026-07-13 00:23:00','2026-07-13 00:24:00','浏览','desktop')"""
+        )
+    data = get_categories("2026-07-13")["data"]
+    assert data["applications_by_category"] == {
+        "浏览": [
+            {"process_name": "chrome.exe", "total_seconds": 960},
+            {"process_name": "edge.exe", "total_seconds": 120},
+        ],
+        "其他": [{"process_name": "edge.exe", "total_seconds": 60}],
+    }
+    for category, apps in data["applications_by_category"].items():
+        assert sum(item["total_seconds"] for item in apps) == data["categories"][category]
+    assert get_categories("2026-07-14")["data"]["applications_by_category"] == {}
+
+
+def test_category_scenes_split_one_app_and_preserve_category_time(tmp_path):
+    seed(tmp_path)
+    with get_db().connect() as conn:
+        conn.execute(
+            """INSERT INTO window_activity(
+                   session_id,process_name,start_time,end_time,source,category,project_name,content_type)
+               VALUES (1,'editor.exe','2026-07-13 00:20:00','2026-07-13 00:21:00','desktop','开发','项目甲',''),
+                      (1,'editor.exe','2026-07-13 00:21:00','2026-07-13 00:23:00','desktop','开发','','文档'),
+                      (1,'editor.exe','2026-07-13 00:23:00','2026-07-13 00:24:00','desktop','开发','','')"""
+        )
+    data = get_categories("2026-07-13")["data"]
+    assert data["scenes_by_category"]["开发"] == [
+        {"process_name": "editor.exe", "scene": "文档", "total_seconds": 120},
+        {"process_name": "editor.exe", "scene": "未识别场景", "total_seconds": 60},
+        {"process_name": "editor.exe", "scene": "项目甲", "total_seconds": 60},
+    ]
+    for category, scenes in data["scenes_by_category"].items():
+        assert sum(scene["total_seconds"] for scene in scenes) == data["categories"][category]
+    assert get_categories("2026-07-14")["data"]["scenes_by_category"] == {}

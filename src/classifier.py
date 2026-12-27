@@ -13,6 +13,7 @@ Performance: < 0.5ms per call. All hot paths use dict lookup or 'in' operator.
 """
 
 import re
+from pathlib import Path
 from typing import Optional
 
 
@@ -31,6 +32,8 @@ class ActivityClassifier:
         "rider64.exe":           ("开发", "IDE"),
         "notepad++.exe":         ("开发", "编辑器"),
         "sublime_text.exe":      ("开发", "编辑器"),
+        "Antigravity.exe":       ("开发", "AI开发工具"),
+        "ZCode.exe":             ("开发", "AI开发工具"),
         "cursor.exe":            ("开发", "IDE"),
         "Obsidian.exe":          ("开发", "笔记"),
         # Terminal / Shell
@@ -58,6 +61,7 @@ class ActivityClassifier:
         "steam.exe":             ("娱乐", "游戏平台"),
         "steamwebhelper.exe":    ("娱乐", "游戏"),
         "EpicGamesLauncher.exe": ("娱乐", "游戏平台"),
+        "cloudmusic.exe":        ("娱乐", "音乐"),
         "bilibili.exe":          ("娱乐", "视频"),
         # Media / Creation
         "obs64.exe":             ("创作", "录屏直播"),
@@ -71,6 +75,7 @@ class ActivityClassifier:
         "EXCEL.EXE":             ("生产力", "表格"),
         "POWERPNT.EXE":          ("生产力", "演示"),
         "OUTLOOK.EXE":           ("生产力", "邮件"),
+        "Project Console.exe":   ("生产力", "项目控制台"),
         "notion.exe":            ("生产力", "笔记"),
         # Games
         "dontstarve_steam_x64.exe":         ("游戏", "饥荒"),
@@ -265,6 +270,10 @@ class ActivityClassifier:
         if not cat:
             if process_name.startswith("[Browser]"):
                 cat, sub = "浏览", "浏览器"
+            elif (process_name.casefold() == "magpie.exe" and process_path
+                  and Path(process_path).with_suffix(".com").is_file()):
+                # The AI gateway ships a companion console launcher; the scaler does not.
+                cat, sub = "系统", "AI接口网关"
             else:
                 cat, sub = "其他", ""
 

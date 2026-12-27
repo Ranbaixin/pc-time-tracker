@@ -1,14 +1,22 @@
 from argparse import Namespace
+from datetime import datetime
 
 from src import main
 from src.database import get_db, init_db
 
 
 def test_cli_stats_uses_normalized_totals(tmp_path, monkeypatch, capsys):
+    class TestDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 7, 13, 12, tzinfo=tz)
+
+    monkeypatch.setattr(main, "datetime", TestDateTime)
+    monkeypatch.setattr("src.statistics.datetime", TestDateTime)
     init_db(str(tmp_path / "tracker.db"))
     with get_db().connect() as conn:
         sid = conn.execute(
-            "INSERT INTO sessions(start_time, is_active) VALUES (datetime('now','-1 hour'), 0)"
+            "INSERT INTO sessions(start_time, is_active) VALUES ('2026-07-13 09:00:00', 0)"
         ).lastrowid
         today = main.datetime.now().strftime("%Y-%m-%d")
         conn.execute(

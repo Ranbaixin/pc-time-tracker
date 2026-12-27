@@ -1,0 +1,237 @@
+<!doctype html>
+<!-- Source: frontend/ · Build with node frontend/build.mjs -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>时间概览 · 时迹 | PC Time Tracker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='17' fill='%23ff7038'/%3E%3Cpath d='M18 7V18L25 22' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<!-- styles -->
+<script src="/assets/chart.umd.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳至内容</a>
+<aside class="sidebar">
+  <a class="brand" href="#overview" aria-label="时迹 PC Time Tracker 首页">
+    <svg viewBox="0 0 40 40" width="39" height="39" fill="none" aria-hidden="true">
+      <defs><linearGradient id="sunrise" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#ffad51"/><stop offset="1" stop-color="#ff582b"/></linearGradient></defs>
+      <circle cx="20" cy="20" r="19" fill="url(#sunrise)"/>
+      <g stroke="white" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 8.5V20l8.2 4.7"/><path d="M10.2 12A12.7 12.7 0 0 0 8 16m-.4 5.5a12.5 12.5 0 0 0 15.8 10.6" opacity=".91"/>
+      </g>
+    </svg>
+    <span>时迹<small>Time Tracker</small></span>
+  </a>
+  <nav aria-label="主导航">
+    <a href="#overview" aria-current="page"><i data-icon="grid"></i>时间概览</a>
+    <a href="#apps"><i data-icon="boxes"></i>应用与站点</a>
+    <a href="#activity"><i data-icon="history"></i>活动记录</a>
+    <a href="#report"><i data-icon="stars"></i>AI 报告</a>
+    <a href="#settings"><i data-icon="settings"></i>系统设置</a>
+  </nav>
+  <div class="live-panel">
+    <div class="live-heading"><span class="dot" id="status-dot"></span><strong id="status-text">正在连接</strong><i data-icon="pulse"></i></div>
+    <div class="live-window"><i data-icon="monitor"></i><span id="session-window-short">—</span></div>
+    <p id="session-elapsed-text"></p>
+  </div>
+  <div class="side-foot"><i data-icon="database"></i>本地存储<span id="version"></span></div>
+</aside>
+<main id="main" tabindex="-1">
+  <header class="toolbar">
+    <h1 id="page-title">时间概览</h1>
+    <div class="tools">
+      <button class="link" id="reset-date" hidden>回到今天</button>
+      <div class="date-control" id="date-control">
+        <button class="icon-btn" id="prev-date" aria-label="前一天" title="前一天"><i data-icon="left"></i></button>
+        <label class="calendar"><i data-icon="calendar"></i><span id="date-text">今天</span>
+          <input type="date" id="date-select" aria-label="选择统计日期">
+        </label>
+        <button class="icon-btn" id="next-date" aria-label="后一天" title="后一天" disabled><i data-icon="right"></i></button>
+      </div>
+      <button id="refresh" class="icon-btn surface" aria-label="刷新数据" title="刷新数据"><i data-icon="refresh"></i></button>
+      <button id="theme" class="icon-btn surface" aria-label="切换明暗主题" title="切换明暗主题"><i data-icon="moon"></i></button>
+    </div>
+  </header>
+  <p role="status" id="notice" class="notice" hidden></p>
+  <p role="status" id="chart-unavailable" class="notice" hidden>图表未加载，仍可通过列表和日期按钮查看数据。</p>
+
+  <section id="overview" class="view" aria-label="时间概览">
+    <div class="hero">
+      <canvas id="landscape" aria-hidden="true"></canvas>
+      <div class="hero-content">
+        <div class="hero-label"><i data-icon="timer"></i><span id="active-label">今日活跃时长</span></div>
+        <div id="today-active" class="big-number">—</div>
+        <div class="hero-facts">
+          <span><i data-icon="coffee"></i>空闲 <b id="today-idle">—</b></span>
+          <span><i data-icon="windows"></i>窗口记录 <b id="window-count">—</b></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <article class="panel trend">
+        <div class="panel-head">
+          <h2>活跃趋势</h2>
+          <div class="segments" id="days-select" role="group" aria-label="趋势范围">
+            <button data-days="7" aria-pressed="true">7 天</button>
+            <button data-days="14" aria-pressed="false">14 天</button>
+            <button data-days="30" aria-pressed="false">30 天</button>
+          </div>
+        </div>
+        <p class="caption" id="daily-average" title="按所选自然日数平均，包含当天及无记录日期">日均活跃 —</p>
+        <div class="plot" id="trend-plot">
+          <canvas id="chart-weekly" role="img" aria-label="每日活跃时长，选择日期查看应用明细"></canvas>
+          <div id="trend-keys" class="accessible-data" aria-label="按日查看明细"></div>
+        </div>
+        <section class="detail" id="day-detail" aria-labelledby="day-detail-title" hidden>
+          <div class="panel-head"><h3 id="day-detail-title"></h3><button class="link" id="close-day">收起</button></div>
+          <p id="day-detail-status" role="status"></p><div id="day-apps"></div>
+        </section>
+      </article>
+
+      <article class="panel top-apps">
+        <div class="panel-head"><h2>应用排行</h2><a class="link" id="all-apps" href="#apps">查看全部<i data-icon="right"></i></a></div>
+        <div class="top-list" id="top-apps"></div>
+      </article>
+
+      <article class="panel hourly">
+        <div class="panel-head">
+          <h2>时段分布</h2>
+          <span class="legend-label"><b></b>每小时活跃时长</span>
+        </div>
+        <p class="caption" id="peak-time"></p>
+        <div class="plot"><canvas id="chart-timeline" role="img" aria-label="一天内每小时活跃时长"></canvas>
+          <div class="accessible-data" id="hour-data"></div>
+        </div>
+      </article>
+      <article class="panel categories">
+        <div class="panel-head"><h2>分类占比</h2><button class="link" id="expand-categories" aria-expanded="false" hidden>全部分类</button></div>
+        <div class="category-content">
+          <div class="ring">
+            <canvas id="chart-categories" role="img" aria-label="活跃时间分类占比"></canvas>
+            <div id="category-count"></div>
+          </div>
+          <div class="category-legend" id="category-legend" role="group" aria-label="按分类查看使用场景"></div>
+        </div>
+        <section class="detail" id="category-details" aria-labelledby="category-title" hidden>
+          <div class="panel-head"><h3 id="category-title"></h3><button class="link" id="close-category">收起</button></div>
+          <p class="caption" id="category-total"></p>
+          <div class="scroll-table">
+            <table class="scenes" aria-label="使用场景和时长">
+              <thead><tr><th>使用场景</th><th>应用</th><th>时长</th><th>占比</th></tr></thead>
+              <tbody id="category-scenes"></tbody>
+            </table>
+          </div>
+          <details><summary>按应用汇总</summary>
+            <table aria-label="分类内应用汇总"><thead><tr><th>应用</th><th>前台时长</th></tr></thead><tbody id="category-apps"></tbody></table>
+          </details>
+        </section>
+      </article>
+    </div>
+  </section>
+
+  <section id="apps" class="view" aria-label="应用与站点" hidden>
+    <div class="segments" id="rank-switch" role="group" aria-label="排行类型">
+      <button aria-pressed="true" data-list="app">应用</button>
+      <button aria-pressed="false" data-list="site">站点</button>
+    </div>
+    <div class="split" id="rank-panels" data-list="app">
+      <article class="panel">
+        <div class="panel-head"><h2>应用使用时长</h2>
+          <select id="app-range" aria-label="应用统计范围"><option value="1">当日</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部历史</option></select>
+        </div>
+        <p class="caption" id="app-period"></p><div class="ranking" id="app-list"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>访问站点</h2>
+          <select id="site-range" aria-label="站点统计范围"><option value="1">当日</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部历史</option></select>
+        </div>
+        <p class="caption" id="site-period"></p><div class="ranking" id="site-list"></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="activity" class="view" aria-label="活动记录" hidden>
+    <article class="panel">
+      <div class="panel-head wrap">
+        <h2>最近活动</h2>
+        <div class="filters">
+          <label class="search"><i data-icon="search"></i><input type="search" id="search" aria-label="筛选已加载记录" placeholder="搜索应用或窗口标题"></label>
+          <select id="limit" aria-label="最近记录数量"><option value="15">最近 15 条</option><option value="50" selected>最近 50 条</option><option value="100">最近 100 条</option><option value="500">最近 500 条</option></select>
+          <button id="privacy" class="secondary" aria-pressed="false"><i data-icon="eyeOff"></i><span>隐藏标题</span></button>
+        </div>
+      </div>
+      <p class="caption" id="result-count" role="status"></p><div id="recent-table"></div>
+    </article>
+  </section>
+
+  <section id="report" class="view" aria-label="AI 报告" hidden>
+    <article id="ai-report-card" class="panel">
+      <h2><i data-icon="stars"></i>AI 使用报告</h2>
+      <div class="report-form">
+        <label>统计范围<select id="ai-report-range"><option value="today">今日</option><option value="yesterday">昨天</option><option value="yesterday_today">昨天和今天</option><option value="recent_7_days">最近 7 天</option><option value="recent_30_days">最近 30 天</option><option value="all">全部历史</option></select></label>
+        <label>详细程度<select id="ai-report-detail"><option value="concise">简洁</option><option value="standard" selected>标准</option><option value="detailed">详细</option></select></label>
+        <label>分析模型<select id="ai-report-model" disabled><option value="">正在读取</option></select></label>
+        <button id="ai-preview-button" class="secondary" disabled>查看发送内容</button>
+        <button id="ai-generate" class="primary" disabled>生成报告</button>
+      </div>
+      <p id="ai-disclosure"></p>
+      <p id="ai-report-status" role="status"></p>
+      <details id="ai-preview" style="display:none"><summary>发送给 AI 的清洗数据</summary><pre id="ai-preview-content"></pre></details>
+    </article>
+    <article class="panel report-body">
+      <div class="panel-head wrap"><h2>分析结果</h2><span id="ai-report-meta"></span></div>
+      <div id="ai-report-content">正在读取报告…</div>
+      <div id="ai-chat-area" class="detail" style="display:none">
+        <h3>追问 AI</h3>
+        <p class="caption">发送时，报告正文、当前问题和近期对话会交给生成报告的 AI 接口。</p>
+        <div id="chat-messages" role="log"></div>
+        <div class="compose">
+          <textarea id="chat-input" rows="2" maxlength="2000" aria-label="追问内容" placeholder="例如，哪些应用占用了我最多的时间？"></textarea>
+          <button id="chat-send-btn" class="primary">发送</button>
+        </div>
+        <div class="panel-head">
+          <span id="chat-status" role="status"></span>
+          <button class="link" id="chat-clear" aria-controls="chat-clear-confirm">清空对话</button>
+        </div>
+        <div id="chat-clear-confirm" hidden>清空当前报告的对话记录？
+          <button class="link" id="confirm-clear">确认清空</button><button class="link" id="cancel-clear">取消</button>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <section id="settings" class="view" aria-label="系统设置" hidden>
+    <div class="split">
+      <article class="panel">
+        <h2>偏好设置</h2>
+        <label class="setting"><span>外观主题<small>保存在当前浏览器</small></span>
+          <select id="appearance"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+        <label class="setting"><span>浏览器插件同步<small>允许本机接收浏览器插件上报的站点信息</small></span>
+          <input type="checkbox" id="browser-toggle" role="switch" disabled></label>
+        <label class="setting"><span>开机自启<small>登录 Windows 后自动启动追踪服务</small></span>
+          <input type="checkbox" id="autostart-toggle" role="switch" disabled></label>
+        <div class="setting"><span>本地备份<small>按当前保留策略保存数据库副本</small></span><button class="secondary" id="backup"><i data-icon="download"></i>立即备份</button></div>
+        <p id="setting-status" role="status"></p>
+      </article>
+      <article class="panel">
+        <h2>采集状态</h2>
+        <dl id="system-info">
+          <dt>追踪服务</dt><dd id="tracker-health">—</dd>
+          <dt>本机时间</dt><dd id="clock">—</dd>
+          <dt>追踪模式</dt><dd id="tracking-mode">—</dd>
+          <dt>空闲判定</dt><dd id="idle-threshold">—</dd>
+          <dt>最近轮询</dt><dd id="last-poll">—</dd>
+          <dt>轮询间隔</dt><dd id="poll-interval">—</dd>
+          <dt>累计轮询</dt><dd id="poll-count">—</dd>
+          <dt>数据库大小</dt><dd id="db-size">—</dd>
+          <dt>当前会话</dt><dd id="session-info">—</dd>
+        </dl>
+      </article>
+    </div>
+  </section>
+</main>
+<!-- scripts -->
+</body>
+</html>

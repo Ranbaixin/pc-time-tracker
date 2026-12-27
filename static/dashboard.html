@@ -1,635 +1,1641 @@
-<!DOCTYPE html>
+<!doctype html>
+<!-- Source: frontend/ · Build with node frontend/build.mjs -->
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PC Time Tracker</title>
-<script src="/assets/chart.umd.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>时间概览 · 时迹 | PC Time Tracker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='17' fill='%23ff7038'/%3E%3Cpath d='M18 7V18L25 22' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #f5f5f5;
-  --card-bg: #ffffff;
-  --text: #1a1a1a;
-  --text-secondary: #666;
-  --border: #e0e0e0;
-  --accent: #4f46e5;
-  --accent-light: #eef2ff;
-  --success: #16a34a;
-  --warning: #f59e0b;
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --card-bg: #fff;
+  --text: #222632;
+  --muted: #68707e;
+  --faint: #787f8b;
+  --line: #e7e9ed;
+  --grid: #e7e9ee;
+  --soft: #f4f5f7;
+  --accent: #fb7038;
+  --accent-ink: #c64813;
+  --peach: #fff0e7;
+  --hero: #fff3e5;
+  --hero-text: #322a26;
+  --green: #1da676;
+  --sidebar: 218px;
+  --gap: 20px;
+  --radius: 18px;
+  --shadow: 0 2px 5px #24233303, 0 1px 2px #24233302;
+  font: 14px/1.55 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f172a;
-    --card-bg: #1e293b;
-    --text: #e2e8f0;
-    --text-secondary: #94a3b8;
-    --border: #334155;
-    --accent: #818cf8;
-    --accent-light: #1e1b4b;
-    --success: #22c55e;
-    --warning: #fbbf24;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171c;
+  --card-bg: #1d2128;
+  --text: #f4f5f6;
+  --muted: #b1b6c2;
+  --faint: #a1a8b7;
+  --line: #30343d;
+  --grid: #343843;
+  --soft: #292d36;
+  --accent: #ff8755;
+  --accent-ink: #ff9d71;
+  --peach: #3c2d28;
+  --hero: #282b3a;
+  --hero-text: #ffefdb;
+  --green: #49cd95;
+  --shadow: none;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-.header { background: var(--card-bg); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
-.header h1 { font-size: 1.2rem; font-weight: 600; }
-.header .status { font-size: 0.8rem; color: var(--text-secondary); }
-.header .status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-.header .status .dot.on { background: var(--success); }
-.header .status .dot.off { background: #ef4444; }
-.container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
-.card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-.card .label { font-size: 0.8rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
-.card .value { font-size: 1.5rem; font-weight: 700; }
-.card .sub { font-size: 0.8rem; color: var(--text-secondary); margin-top: 4px; }
-.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
-@media (max-width: 768px) { .charts { grid-template-columns: 1fr; } }
-.chart-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-.chart-box h3 { font-size: 0.9rem; margin-bottom: 12px; color: var(--text-secondary); }
-.chart-box canvas { max-height: 280px; }
-.timeline-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 24px; }
-.timeline-box h3 { font-size: 0.9rem; margin-bottom: 12px; color: var(--text-secondary); }
-.recent-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-.recent-box h3 { font-size: 0.9rem; margin-bottom: 12px; color: var(--text-secondary); }
-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-th { text-align: left; padding: 8px 12px; border-bottom: 2px solid var(--border); color: var(--text-secondary); font-weight: 600; }
-td { padding: 6px 12px; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
-td.process { color: var(--text); font-weight: 500; }
-.error { background: #fef2f2; color: #dc2626; padding: 16px; border-radius: 8px; text-align: center; }
-.loading { text-align: center; padding: 40px; color: var(--text-secondary); }
-.empty { text-align: center; padding: 40px; color: var(--text-secondary); font-style: italic; }
+* {box-sizing:border-box}
+body, h1, h2, h3, h4, p, dl, dd, pre {margin:0}
+body {background:var(--bg); color:var(--text); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased}
+[hidden] {display:none !important}
+a {color:inherit; text-decoration:none}
+button, input, textarea, select {color:inherit; font:inherit; min-width:0}
+button, a, select, input, textarea, summary {touch-action:manipulation}
+button, select, summary, input[type="checkbox"] {cursor:pointer}
+button {padding:0; border:0; background:none}
+button, a {transition:background-color .16s, color .16s, box-shadow .16s}
+:focus-visible, .calendar:focus-within, .search:focus-within {outline:3px solid color-mix(in srgb,var(--accent) 75%,transparent); outline-offset:3px}
+button:disabled, select:disabled, input:disabled {cursor:default; opacity:.43}
+button, .link, h2, .filters, .legend-label, .live-window, .live-heading, .side-foot, .hero-label, .hero-facts, .hero-facts span, .calendar, .tools, .panel-head, .date-control, .search, .setting, .compose {display:flex; align-items:center; gap:9px}
+i[data-icon] {width:18px; height:18px; flex:none; display:inline-flex}
+i svg, .app-icon svg {width:100%; height:100%}
+.skip {position:fixed; z-index:10; left:12px; top:-70px; padding:10px; background:var(--card-bg)}
+.skip:focus {top:8px}
+.sidebar {
+  position:fixed; inset:0 auto 0 0; width:var(--sidebar); z-index:5; overflow:auto;
+  background:var(--card-bg); border-right:1px solid var(--line); padding:0 16px;
+  display:flex; flex-direction:column;
+}
+.brand {display:flex; gap:11px; align-items:center; padding:31px 12px 44px; width:fit-content}
+.brand span {font-size:21px; letter-spacing:1px; font-weight:700; line-height:1.18}
+.brand small {display:block; font-size:12px; color:var(--muted); font-weight:500; letter-spacing:.45px; margin-top:3px}
+nav {display:grid; gap:7px; padding-bottom:36px}
+nav a {display:flex; gap:14px; align-items:center; color:var(--muted); padding:13px 18px; font-size:15px; line-height:21px; border-radius:11px; font-weight:500}
+nav a:hover, .link:hover, .icon-btn:hover:not(:disabled) {background:var(--soft); color:var(--text)}
+nav i[data-icon] {width:20px; height:20px}
+nav a[aria-current] {background:var(--peach); color:var(--accent-ink); font-weight:600}
+nav a[aria-current] i {color:var(--accent)}
+nav a:last-child {margin-top:22px; position:relative}
+nav a:last-child::before {content:""; position:absolute; top:-15px; left:14px; right:14px; border-top:1px solid var(--line)}
+.live-panel {margin:auto 3px 6px; padding:16px; border-radius:14px; background:var(--bg); border:1px solid var(--line)}
+.dot {width:8px; height:8px; flex:none; background:var(--faint); border-radius:50%; box-shadow:0 0 0 4px var(--line)}
+.dot.on {background:var(--green); box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 12%,transparent)}
+.dot.off {background:#e57152}
+.live-heading {font-size:13px; gap:10px; margin-left:3px}
+.live-heading i {margin-left:auto; color:var(--faint)}
+.dot.on ~ i {color:var(--green)}
+.live-window {margin:13px 0 4px; font-size:13px; gap:7px}
+.live-window span, .app-name, .process-label {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.live-window i, .side-foot i {color:var(--faint); width:15px; height:15px}
+.live-panel p {color:var(--muted); font-size:12px}
+.side-foot {font-size:12px; padding:17px 13px 25px; color:var(--muted)}
+.side-foot span {margin-left:auto}
+main {max-width:1510px; margin:0 auto; padding:0 clamp(22px,3vw,52px) 40px calc(var(--sidebar) + clamp(22px,3vw,52px)); outline:none}
+.toolbar {display:flex; align-items:center; justify-content:space-between; min-height:94px; gap:15px}
+h1 {font-size:26px; font-weight:650; line-height:1.3; letter-spacing:.4px}
+h2 {font-size:18px; font-weight:650; letter-spacing:.1px}
+h3 {font-size:15px}
+h2 i[data-icon] {color:var(--accent); width:22px; height:22px}
+.tools {gap:12px}
+.date-control, .surface, .secondary, select, .search, textarea {
+  background:var(--card-bg); border:1px solid var(--line); border-radius:10px;
+}
+.date-control, .surface {height:38px; box-shadow:var(--shadow); color:var(--muted)}
+.icon-btn {justify-content:center; width:38px; height:38px; flex:none}
+.date-control {gap:0}
+.date-control .icon-btn {height:34px; width:33px; border-radius:9px}
+.calendar {height:100%; font-size:13px; font-weight:500; position:relative; color:var(--text); padding:0 5px; white-space:nowrap}
+.calendar i {color:var(--muted); width:16px; height:16px}
+.calendar input {opacity:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer}
+.calendar input::-webkit-calendar-picker-indicator {position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer}
+.link {color:var(--muted); border-radius:7px; font-size:13px; gap:2px; min-height:30px; padding:3px 5px}
+.link i {width:15px; height:15px}
+.link:hover {color:var(--accent-ink); background:var(--peach)}
+#refresh[aria-busy="true"] i {animation:turn .8s linear infinite}
+@keyframes turn {to {transform:rotate(360deg)}}
+.notice, #ai-report-status:not(:empty), #setting-status:not(:empty) {background:var(--peach); color:var(--accent-ink); padding:12px 16px; font-size:13px; border-radius:10px; overflow-wrap:anywhere}
+.notice {margin-bottom:14px}
+.view {display:grid; gap:var(--gap); grid-template-columns:minmax(0,1fr)}
+.hero {position:relative; border-radius:var(--radius); color:var(--hero-text); overflow:hidden; isolation:isolate; background:var(--hero)}
+.hero::after {content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,var(--hero) 0%, var(--hero) 22%, transparent 63%)}
+#landscape {position:absolute; inset:0; z-index:-2; width:100%; height:100%}
+.hero-content {padding:26px 32px 27px}
+.hero-label {font-size:15px; font-weight:600}
+.hero-label i {color:var(--accent-ink); width:19px; height:19px}
+.big-number {font-size:54px; letter-spacing:-2px; font-weight:640; line-height:1.1; min-height:60px; margin:10px 0 19px}
+.big-number small {font-size:18px; font-weight:500; letter-spacing:0; margin:0 13px 0 6px}
+.hero-facts {font-size:13px; gap:19px; color:color-mix(in srgb,var(--hero-text) 80%,transparent)}
+.hero-facts span {gap:7px}
+.hero-facts span+span::before {content:""; height:13px; width:1px; background:currentColor; opacity:.22; margin-right:12px}
+.hero-facts i {width:16px; height:16px}
+.hero-facts b {font-weight:600; color:var(--hero-text)}
+.grid, .split {display:grid; gap:var(--gap); grid-template-columns:minmax(0,1.48fr) minmax(0,1fr); align-items:start}
+.split {grid-template-columns:repeat(2,minmax(0,1fr))}
+#rank-switch {display:none}
+.panel {position:relative; background:var(--card-bg); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:22px 25px; min-width:0}
+.panel-head {justify-content:space-between; min-height:32px}
+.segments {display:flex; padding:3px; border-radius:9px; background:var(--soft); gap:1px}
+.segments button {padding:4px 12px; font-size:12px; color:var(--muted); font-weight:500; border-radius:7px}
+.segments button:hover {color:var(--text)}
+.segments [aria-pressed=true] {background:var(--card-bg); color:var(--accent-ink); box-shadow:0 1px 4px #1b243319; font-weight:600}
+.caption, #ai-report-meta, #chat-status {font-size:13px; color:var(--muted); margin-top:7px; overflow-wrap:anywhere}
+.caption b {font-weight:600; color:var(--text); margin-left:6px}
+.plot {position:relative; height:211px; margin:19px 0 0}
+.trend canvas, .ring canvas {cursor:pointer}
+.trend, .top-apps {min-height:337px}
+.top-list {margin-top:16px; display:grid; gap:13px}
+.rank {display:grid; grid-template-columns:33px minmax(0,1fr) auto; gap:12px; align-items:center; min-height:38px}
+.app-icon {display:inline-grid; place-items:center; width:32px; height:32px; flex:none}
+.generic {--h:215; border-radius:9px; color:hsl(var(--h) 60% 48%); background:hsl(var(--h) 70% 60% / .13); font-weight:700}
+.generic svg {width:70%; height:70%}
+.rank-info {min-width:0}
+.rank-line {display:flex; align-items:baseline; gap:8px; justify-content:space-between; font-size:14px; font-weight:600; line-height:1.35}
+.duration {font-size:13px; white-space:nowrap; font-weight:500}
+.track {height:5px; margin-top:7px; border-radius:8px; background:var(--soft)}
+.track b {display:block; height:100%; border-radius:8px; background:var(--bar,var(--accent))}
+.percent {font-size:13px; text-align:right; width:44px; color:var(--muted)}
+.ranking .rank {padding:18px 0; border-bottom:1px solid var(--line)}
+.ranking .rank:last-child {border:0; padding-bottom:6px}
+.ranking small {font-size:12px; color:var(--muted)}
+.hourly, .categories {min-height:289px}
+.hourly .plot {height:166px}
+.legend-label {font-size:12px; color:var(--muted); gap:7px}
+.legend-label b, .category-swatch {width:9px; height:9px; border-radius:3px; background:var(--accent); flex:none}
+.category-content {display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center; gap:18px; margin-top:10px; min-height:200px}
+.ring {position:relative; width:100%; max-width:206px; aspect-ratio:1; min-width:0; margin:auto}
+.ring canvas {position:absolute; inset:0}
+#category-count {position:absolute; inset:0; display:grid; place-content:center; text-align:center; font-size:12px; color:var(--muted); pointer-events:none}
+#category-count b {font-size:26px; color:var(--text); line-height:1.3}
+.category-legend {display:grid; gap:3px}
+.category-legend button {padding:6px; min-height:32px; border-radius:7px; font-size:13px; text-align:left; overflow-wrap:anywhere}
+.category-legend button:hover, .category-legend button[aria-expanded=true] {background:var(--soft)}
+.category-legend .percent {margin-left:auto}
+.category-swatch {display:inline-block}
+.detail {margin-top:19px; padding-top:16px; border-top:1px solid var(--line)}
+#day-apps {display:grid; gap:12px; margin-top:10px}
+.scroll-table {overflow:auto}
+table {border-collapse:collapse; font-size:13px; text-align:left; width:100%}
+td, th {padding:13px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere}
+th {font-weight:500; color:var(--muted)}
+th:first-child, td:first-child {padding-left:0}
+th:last-child, td:last-child {text-align:right; padding-right:0}
+tbody tr:last-child td {border:0}
+.scenes {min-width:315px; font-size:12px}
+.scenes td {padding:9px 4px}
+.scenes td:nth-child(n+3) {white-space:nowrap}
+.scenes .category-swatch {margin-right:5px}
+summary {margin-top:13px; color:var(--accent-ink); font-size:13px}
+.empty {display:grid; place-items:center; min-height:152px; color:var(--muted); font-size:14px; text-align:center}
+.accessible-data:not(:focus-within):not(.fallback) {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); top:0}
+.accessible-data:focus-within, .fallback {position:absolute; inset:0; background:var(--card-bg); overflow:auto; padding:6px; z-index:1}
+.accessible-data button {padding:5px}
 
-/* Toggle switch */
-.toggle-group { display: flex; align-items: center; gap: 8px; }
-.toggle-label { font-size: 0.8rem; color: var(--text-secondary); }
-.toggle-switch { position: relative; width: 40px; height: 22px; display: inline-block; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: #64748b; border-radius: 22px; transition: 0.2s; }
-.toggle-slider::before { content: ''; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px; background: white; border-radius: 50%; transition: 0.2s; }
-.toggle-switch input:checked + .toggle-slider { background: var(--accent); }
-.toggle-switch input:checked + .toggle-slider::before { transform: translateX(18px); }
+.wrap, .filters {flex-wrap:wrap}
+.secondary, .primary, select, .search, textarea {padding:9px 14px; font-size:13px}
+.secondary:hover, select:hover {background:var(--soft)}
+.secondary, .primary {justify-content:center; font-weight:600; flex:none}
+.primary {border-radius:10px; background:#c94713; color:white; padding:10px 17px}
+.primary:hover:not(:disabled) {background:#ab3809}
+.search {color:var(--muted)}
+.search input {border:0; padding:0; outline:none; background:none; color:var(--text); width:180px}
+.activity-table {table-layout:fixed; margin-top:10px}
+.activity-table .process {display:flex; align-items:center; gap:9px; font-weight:600}
+.activity-table .app-icon {height:24px; width:24px}
+.activity-table th:nth-child(1) {width:116px}
+.activity-table th:nth-child(2) {width:22%}
+.activity-table th:last-child {width:155px}
+.activity-table small {display:block; color:var(--muted); font-size:12px}
+.activity-table tr:hover {background:var(--bg)}
+.activity-table .ongoing {color:var(--green)}
+.report-form {display:grid; grid-template-columns:1fr 1fr 1.5fr auto auto; align-items:end; gap:14px; margin:24px 0 20px}
+.report-form label {color:var(--muted); font-size:13px; min-width:0}
+.report-form select {display:block; width:100%; color:var(--text); margin-top:7px; height:40px}
+#ai-disclosure {color:var(--muted); font-size:13px; overflow-wrap:anywhere}
+#ai-report-status:not(:empty) {margin-top:15px}
+pre {white-space:pre-wrap; overflow:auto; max-height:360px; background:var(--bg); padding:16px; border-radius:10px; margin-top:12px; font-size:13px; overflow-wrap:anywhere}
+#ai-report-content {font-size:15px; line-height:1.9; margin:20px auto 0; max-width:78ch; overflow-wrap:anywhere}
+#ai-report-content.plain {min-height:200px; display:grid; place-content:center; justify-items:center; color:var(--muted); font-size:14px; text-align:center}
+.plain i[data-icon] {width:48px; height:48px; padding:11px; color:var(--accent); border-radius:16px; background:var(--peach); margin-bottom:12px}
+.plain b {font-size:16px; color:var(--text); margin-bottom:5px}
+#chat-messages {max-height:390px; overflow-y:auto; margin:20px 0}
+.chat-msg {width:fit-content; max-width:90%; border-radius:14px; margin:10px 0; background:var(--bg); padding:11px 16px; line-height:1.75; overflow-wrap:anywhere}
+.chat-msg.user {margin-left:auto; background:var(--peach); white-space:pre-wrap}
+.chat-empty {text-align:center; color:var(--muted); font-size:13px}
+.compose {align-items:flex-end; margin:10px 0}
+.compose textarea {flex:1; resize:vertical; min-height:44px}
+#chat-clear-confirm .link {display:inline-block; color:var(--accent-ink)}
+.setting {padding:22px 0; justify-content:space-between; border-bottom:1px solid var(--line); font-weight:600}
+.setting:last-of-type {border:0}
+.setting small {display:block; font-size:13px; margin-top:4px; color:var(--muted); font-weight:400}
+input[role=switch] {appearance:none; margin:0; padding:3px; background:#9199a6; width:40px; height:23px; border-radius:13px; flex:none}
+input[role=switch]::before {content:""; display:block; width:17px; height:17px; border-radius:50%; background:white; transition:transform .18s}
+input[role=switch]:checked {background:var(--accent)}
+input[role=switch]:checked::before {transform:translateX(17px)}
+dl {display:grid; grid-template-columns:auto 1fr; gap:18px 10px; margin-top:22px}
+dt {color:var(--muted)}
+dd {text-align:right; overflow-wrap:anywhere}
 
-/* Modal */
-.modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center; }
-.modal-overlay.show { display:flex; }
-.modal-box { background:var(--card-bg); border-radius:12px; padding:24px; max-width:500px; width:90%; position:relative; }
-.modal-box h3 { margin-bottom:12px; }
-.modal-close { position:absolute; top:8px; right:12px; background:none; border:none; font-size:1.2rem; cursor:pointer; color:var(--text-secondary); }
-
-/* Chat (inline below report) */
-.chat-msg { margin-bottom:10px; padding:8px 12px; border-radius:10px; font-size:0.88rem; line-height:1.55; max-width:90%; word-break:break-word; }
-.chat-msg.user { background:var(--accent-light); color:var(--text); margin-left:auto; text-align:right; border-bottom-right-radius:3px; }
-.chat-msg.assistant { background:var(--bg); color:var(--text); margin-right:auto; border-bottom-left-radius:3px; }
-.chat-empty { text-align:center; padding:20px; color:var(--text-secondary); font-size:0.85rem; }
-
+@media (min-width:1510px) {
+  main {margin-left:calc((100% - 1510px)/2)}
+}
+@media (max-width:1250px) {
+  :root {--sidebar:192px; --gap:16px}
+  .sidebar {padding:0 12px}
+  main {padding-inline:calc(var(--sidebar) + 24px) 24px}
+  .panel {padding:20px}
+  .hero::after {background:linear-gradient(90deg,var(--hero) 5%,var(--hero) 24%,transparent 67%)}
+  .grid {grid-template-columns:minmax(0,1.28fr) minmax(0,1fr)}
+  .category-content {gap:10px}
+  .report-form {grid-template-columns:1fr 1fr 1.6fr}
+}
+@media (max-width:1060px) {
+  :root {--sidebar:164px; --gap:14px; --radius:15px}
+  .brand {padding:26px 3px 35px; gap:8px}
+  nav a {gap:10px; padding:12px 9px; font-size:14px}
+  .live-panel {padding:12px 9px; margin-inline:0}
+  .side-foot {padding-inline:4px}
+  main {padding-inline:calc(var(--sidebar) + 16px) 16px}
+  .toolbar {min-height:78px}
+  .grid {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+  .panel {padding:17px}
+  .rank {gap:8px; grid-template-columns:27px minmax(0,1fr) auto}
+  .app-icon {width:27px; height:27px}
+  .rank-line, .duration, .percent {font-size:12px}
+  .percent {width:38px}
+  .segments button {padding-inline:9px}
+  .category-legend button {gap:6px}
+  .hero-content {padding:24px}
+  .hero::after {background:linear-gradient(90deg,var(--hero) 6%,var(--hero) 25%,transparent 74%)}
+  .big-number {font-size:47px}
+  .hero-facts {font-size:12px; gap:10px}
+  .hero-facts span+span::before {margin-right:4px}
+  .filters {width:100%}
+  .activity-table th:nth-child(1) {width:90px}
+}
+@media (max-width:920px) {
+  :root {--sidebar:0px}
+  body {padding-bottom:calc(67px + env(safe-area-inset-bottom))}
+  .sidebar {inset:auto 0 0; width:100%; padding:0; overflow:visible; border:0; border-top:1px solid var(--line)}
+  .brand, .side-foot, .live-panel {display:none}
+  nav {grid-template-columns:repeat(5,1fr); gap:0; padding:0 3px env(safe-area-inset-bottom)}
+  nav a, nav a:last-child {margin:0; padding:10px 0 8px; gap:4px; flex-direction:column; font-size:12px; border-radius:0; font-weight:500}
+  nav a:last-child::before {display:none}
+  nav a[aria-current] {background:transparent}
+  nav i[data-icon] {width:21px; height:21px}
+  main {padding-bottom:20px}
+  .toolbar {min-height:74px}
+  h1 {font-size:23px}
+}
+@media (max-width:740px) {
+  .grid, .split {grid-template-columns:minmax(0,1fr)}
+  #rank-switch {display:flex; background:var(--line)}
+  #rank-switch button {flex:1; justify-content:center; padding:7px; font-size:14px}
+  #rank-panels[data-list=app] article:last-child, #rank-panels[data-list=site] article:first-child {display:none}
+  .panel {padding:19px 20px}
+  .category-content {grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px}
+  .rank-line {font-size:14px}
+  .rank {gap:12px; grid-template-columns:32px minmax(0,1fr) auto}
+  .app-icon {width:32px; height:32px}
+  .duration, .percent {font-size:13px}
+  .percent {width:42px}
+  .hero-content {padding:20px}
+  .hero::after {background:linear-gradient(90deg,var(--hero),transparent 85%),linear-gradient(180deg,var(--hero) 5%,transparent 100%)}
+  .big-number {font-size:42px; min-height:48px}
+  .big-number small {font-size:15px; margin-right:9px}
+  .toolbar {flex-wrap:wrap; gap:9px; padding:18px 0}
+  .tools {gap:7px}
+  .activity-table, .activity-table tbody, .activity-table td {display:block}
+  .activity-table thead {display:none}
+  .activity-table tr {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; align-items:center; padding:13px 0; border-bottom:1px solid var(--line)}
+  .activity-table td {padding:0; border:none}
+  .activity-table td:first-child {font-size:12px; color:var(--muted)}
+  .activity-table td:last-child {grid-column:2; grid-row:1/3}
+  .activity-table td.title {grid-column:1/-1; color:var(--muted)}
+  .search {width:100%}
+  .search input {flex:1}
+  .report-form {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .report-form label:nth-child(3) {grid-column:1/-1}
+}
+@media (max-width:595px) {
+  :root {--gap:13px; --radius:15px}
+  main {padding:0 13px 15px}
+  .toolbar {display:grid; grid-template-columns:1fr auto auto; gap:12px 7px}
+  .tools {display:contents}
+  .icon-btn.surface {width:35px; height:35px}
+  #refresh {grid-column:2; grid-row:1}
+  #theme {grid-column:3; grid-row:1}
+  .date-control {grid-row:2; grid-column:1/-1; justify-content:space-between}
+  #reset-date:not([hidden])+.date-control {grid-column:1/3}
+  #reset-date {grid-column:3; grid-row:2; white-space:nowrap}
+  .calendar {justify-content:center; flex:1}
+  .panel {padding:17px}
+  h2 {font-size:17px}
+  .hero-content {padding:18px 19px 94px}
+  .hero-label {font-size:14px}
+  .hero::after {background:linear-gradient(180deg,var(--hero) 6%,var(--hero) 40%,transparent 63%)}
+  .big-number {font-size:39px; min-height:43px; margin:5px 0 11px}
+  .big-number small {font-size:14px; margin-left:4px}
+  .hero-facts span {gap:5px}
+  .trend, .top-apps, .hourly, .categories {min-height:0}
+  .plot {height:170px; margin-top:13px}
+  .rank {gap:8px; grid-template-columns:28px minmax(0,1fr) auto}
+  .app-icon {width:28px; height:28px}
+  .rank-line {font-size:13px}
+  .duration, .percent {font-size:12px}
+  .caption {font-size:12px}
+  .category-content {min-height:160px; gap:9px}
+  .segments button {min-height:29px; padding-inline:10px}
+  .report-form button {padding-inline:6px}
+}
+@media (max-width:365px) {
+  .calendar {font-size:12px; gap:3px; padding:0}
+  .date-control .icon-btn {width:26px}
+  .calendar i {display:none}
+  .panel {padding:13px}
+  nav a, nav a:last-child {font-size:11px}
+  .segments button {padding-inline:6px}
+  .hero-content {padding-inline:12px}
+  .hero-facts {font-size:11px; gap:6px}
+  .hero-facts i {display:none}
+  .percent {width:34px}
+  .category-legend button {padding:4px 0}
+  #reset-date {font-size:12px}
+}
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after {animation:none !important; transition:none !important}
+}
 </style>
+<script src="/assets/chart.umd.js" defer></script>
 </head>
 <body>
-
-<div class="header">
-  <h1>📊 PC Time Tracker</h1>
-  <div class="status">
-    <button onclick="doBackup()" style="background:var(--accent);color:#fff;border:none;padding:4px 12px;border-radius:6px;cursor:pointer;font-size:0.8rem;margin-right:12px">备份</button>
-    <div class="toggle-group" style="margin-right:12px">
-      <span class="toggle-label">浏览器插件</span>
-      <label class="toggle-switch">
-        <input type="checkbox" id="browser-toggle" onchange="toggleBrowser()">
-        <span class="toggle-slider"></span>
-      </label>
-    </div>
-    <div class="toggle-group">
-      <span class="toggle-label">开机自启</span>
-      <label class="toggle-switch">
-        <input type="checkbox" id="autostart-toggle" onchange="toggleAutostart()">
-        <span class="toggle-slider"></span>
-      </label>
-    </div>
-    <span style="margin-left:16px"><span id="status-dot" class="dot on"></span>
-    <span id="status-text">运行中</span> ·</span>
-    <span id="clock">--</span>
+<a class="skip" href="#main">跳至内容</a>
+<aside class="sidebar">
+  <a class="brand" href="#overview" aria-label="时迹 PC Time Tracker 首页">
+    <svg viewBox="0 0 40 40" width="39" height="39" fill="none" aria-hidden="true">
+      <defs><linearGradient id="sunrise" x1="0" y1="0" x2="0.7" y2="1"><stop stop-color="#ffad51"/><stop offset="1" stop-color="#ff582b"/></linearGradient></defs>
+      <circle cx="20" cy="20" r="19" fill="url(#sunrise)"/>
+      <g stroke="white" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 8.5V20l8.2 4.7"/><path d="M10.2 12A12.7 12.7 0 0 0 8 16m-.4 5.5a12.5 12.5 0 0 0 15.8 10.6" opacity=".91"/>
+      </g>
+    </svg>
+    <span>时迹<small>Time Tracker</small></span>
+  </a>
+  <nav aria-label="主导航">
+    <a href="#overview" aria-current="page"><i data-icon="grid"></i>时间概览</a>
+    <a href="#apps"><i data-icon="boxes"></i>应用与站点</a>
+    <a href="#activity"><i data-icon="history"></i>活动记录</a>
+    <a href="#report"><i data-icon="stars"></i>AI 报告</a>
+    <a href="#settings"><i data-icon="settings"></i>系统设置</a>
+  </nav>
+  <div class="live-panel">
+    <div class="live-heading"><span class="dot" id="status-dot"></span><strong id="status-text">正在连接</strong><i data-icon="pulse"></i></div>
+    <div class="live-window"><i data-icon="monitor"></i><span id="session-window-short">—</span></div>
+    <p id="session-elapsed-text"></p>
   </div>
-</div>
+  <div class="side-foot"><i data-icon="database"></i>本地存储<span id="version"></span></div>
+</aside>
+<main id="main" tabindex="-1">
+  <header class="toolbar">
+    <h1 id="page-title">时间概览</h1>
+    <div class="tools">
+      <button class="link" id="reset-date" hidden>回到今天</button>
+      <div class="date-control" id="date-control">
+        <button class="icon-btn" id="prev-date" aria-label="前一天" title="前一天"><i data-icon="left"></i></button>
+        <label class="calendar"><i data-icon="calendar"></i><span id="date-text">今天</span>
+          <input type="date" id="date-select" aria-label="选择统计日期">
+        </label>
+        <button class="icon-btn" id="next-date" aria-label="后一天" title="后一天" disabled><i data-icon="right"></i></button>
+      </div>
+      <button id="refresh" class="icon-btn surface" aria-label="刷新数据" title="刷新数据"><i data-icon="refresh"></i></button>
+      <button id="theme" class="icon-btn surface" aria-label="切换明暗主题" title="切换明暗主题"><i data-icon="moon"></i></button>
+    </div>
+  </header>
+  <p role="status" id="notice" class="notice" hidden></p>
+  <p role="status" id="chart-unavailable" class="notice" hidden>图表未加载，仍可通过列表和日期按钮查看数据。</p>
 
-<div class="container">
-
-  <!-- Summary Cards -->
-  <div class="cards">
-    <div class="card">
-      <div class="label">今日活跃时间</div>
-      <div class="value" id="today-active">--</div>
-      <div class="sub" id="today-idle"></div>
-    </div>
-    <div class="card">
-      <div class="label">当前窗口</div>
-      <div class="value" id="session-window-short">--</div>
-      <div class="sub" id="session-elapsed-text"></div>
-    </div>
-    <div class="card">
-      <div class="label">今日 Top 应用</div>
-      <div class="value" id="top-app">--</div>
-      <div class="sub" id="top-app-time"></div>
-    </div>
-    <div class="card">
-      <div class="label">追踪模式</div>
-      <div class="value" id="tracking-mode">--</div>
-      <div class="sub" id="tracker-status"></div>
-    </div>
-  </div>
-
-  <p id="chart-unavailable" hidden role="status">图表资源加载失败。摘要、活动记录和报告仍可查看。</p>
-
-  <!-- Charts -->
-  <div class="charts">
-    <div class="chart-box">
-      <h3>最近 <select id="days-select" onchange="onDaysChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="7">7</option><option value="14">14</option><option value="30">30</option></select> 天使用趋势 <span style="font-size:0.7rem;color:var(--text-secondary)">(点击柱状图查看当天详情)</span></h3>
-      <canvas id="chart-weekly"></canvas>
-    </div>
-    <div class="chart-box">
-      <h3>应用占比 <select id="pie-range-select" onchange="onPieRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
-      <div style="position:relative">
-        <canvas id="chart-pie"></canvas>
-        <div id="pie-empty" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--text-secondary);font-size:0.85rem;pointer-events:none;">暂无数据</div>
+  <section id="overview" class="view" aria-label="时间概览">
+    <div class="hero">
+      <canvas id="landscape" aria-hidden="true"></canvas>
+      <div class="hero-content">
+        <div class="hero-label"><i data-icon="timer"></i><span id="active-label">今日活跃时长</span></div>
+        <div id="today-active" class="big-number">—</div>
+        <div class="hero-facts">
+          <span><i data-icon="coffee"></i>空闲 <b id="today-idle">—</b></span>
+          <span><i data-icon="windows"></i>窗口记录 <b id="window-count">—</b></span>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Hourly Timeline -->
-  <div class="timeline-box">
-    <h3>每小时活跃度 <select id="timeline-date-select" onchange="onTimelineDateChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option></select></h3>
-    <canvas id="chart-timeline" style="max-height:200px;"></canvas>
-  </div>
+    <div class="grid">
+      <article class="panel trend">
+        <div class="panel-head">
+          <h2>活跃趋势</h2>
+          <div class="segments" id="days-select" role="group" aria-label="趋势范围">
+            <button data-days="7" aria-pressed="true">7 天</button>
+            <button data-days="14" aria-pressed="false">14 天</button>
+            <button data-days="30" aria-pressed="false">30 天</button>
+          </div>
+        </div>
+        <p class="caption" id="daily-average" title="按所选自然日数平均，包含当天及无记录日期">日均活跃 —</p>
+        <div class="plot" id="trend-plot">
+          <canvas id="chart-weekly" role="img" aria-label="每日活跃时长，选择日期查看应用明细"></canvas>
+          <div id="trend-keys" class="accessible-data" aria-label="按日查看明细"></div>
+        </div>
+        <section class="detail" id="day-detail" aria-labelledby="day-detail-title" hidden>
+          <div class="panel-head"><h3 id="day-detail-title"></h3><button class="link" id="close-day">收起</button></div>
+          <p id="day-detail-status" role="status"></p><div id="day-apps"></div>
+        </section>
+      </article>
 
-  <!-- Category + Sites -->
-  <div class="charts">
-    <div class="chart-box">
-      <h3>分类占比</h3>
-      <canvas id="chart-categories"></canvas>
+      <article class="panel top-apps">
+        <div class="panel-head"><h2>应用排行</h2><a class="link" id="all-apps" href="#apps">查看全部<i data-icon="right"></i></a></div>
+        <div class="top-list" id="top-apps"></div>
+      </article>
+
+      <article class="panel hourly">
+        <div class="panel-head">
+          <h2>时段分布</h2>
+          <span class="legend-label"><b></b>每小时活跃时长</span>
+        </div>
+        <p class="caption" id="peak-time"></p>
+        <div class="plot"><canvas id="chart-timeline" role="img" aria-label="一天内每小时活跃时长"></canvas>
+          <div class="accessible-data" id="hour-data"></div>
+        </div>
+      </article>
+      <article class="panel categories">
+        <div class="panel-head"><h2>分类占比</h2><button class="link" id="expand-categories" aria-expanded="false" hidden>全部分类</button></div>
+        <div class="category-content">
+          <div class="ring">
+            <canvas id="chart-categories" role="img" aria-label="活跃时间分类占比"></canvas>
+            <div id="category-count"></div>
+          </div>
+          <div class="category-legend" id="category-legend" role="group" aria-label="按分类查看使用场景"></div>
+        </div>
+        <section class="detail" id="category-details" aria-labelledby="category-title" hidden>
+          <div class="panel-head"><h3 id="category-title"></h3><button class="link" id="close-category">收起</button></div>
+          <p class="caption" id="category-total"></p>
+          <div class="scroll-table">
+            <table class="scenes" aria-label="使用场景和时长">
+              <thead><tr><th>使用场景</th><th>应用</th><th>时长</th><th>占比</th></tr></thead>
+              <tbody id="category-scenes"></tbody>
+            </table>
+          </div>
+          <details><summary>按应用汇总</summary>
+            <table aria-label="分类内应用汇总"><thead><tr><th>应用</th><th>前台时长</th></tr></thead><tbody id="category-apps"></tbody></table>
+          </details>
+        </section>
+      </article>
     </div>
-    <div class="chart-box">
-      <h3>访问站点 <select id="sites-range-select" onchange="onSitesRangeChange()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.85rem;cursor:pointer"><option value="today">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="all">全部</option></select></h3>
-      <canvas id="chart-sites"></canvas>
-    </div>
-  </div>
+  </section>
 
-  <!-- AI Usage Report -->
-  <div class="chart-box" id="ai-report-card" style="margin-bottom:24px">
-    <h3>AI 使用报告 <span id="ai-report-meta" style="font-size:0.72rem;font-weight:400"></span></h3>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-      <select id="ai-report-range" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
-        <option value="today">今日</option>
-        <option value="yesterday">昨天</option>
-        <option value="yesterday_today">昨天+今天</option>
-        <option value="recent_7_days">最近 7 天</option>
-        <option value="recent_30_days">最近 30 天</option>
-        <option value="all">全部</option>
-      </select>
-      <select id="ai-report-detail" onchange="loadAiReport()" style="background:var(--card-bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px">
-        <option value="concise">简洁</option>
-        <option value="standard" selected>标准</option>
-        <option value="detailed">详细</option>
-      </select>
-      <select id="ai-report-model" aria-label="AI 分析模型" onchange="changeReportModel()" disabled><option value="">AI 模型</option></select>
-      <button type="button" id="ai-preview-button" onclick="previewAiReport()" style="background:var(--card-bg);color:var(--accent);border:1px solid var(--accent);padding:6px 12px;border-radius:6px;cursor:pointer">查看发送内容</button>
-      <button type="button" id="ai-generate" onclick="generateAiReport()" disabled style="background:var(--accent);color:white;border:none;padding:7px 14px;border-radius:6px;cursor:pointer">生成报告</button>
-      <span id="ai-report-status" style="font-size:0.78rem;color:var(--text-secondary)"></span>
+  <section id="apps" class="view" aria-label="应用与站点" hidden>
+    <div class="segments" id="rank-switch" role="group" aria-label="排行类型">
+      <button aria-pressed="true" data-list="app">应用</button>
+      <button aria-pressed="false" data-list="site">站点</button>
     </div>
-    <p id="ai-disclosure" style="font-size:0.78rem;margin-bottom:10px"></p>
-    <div id="ai-report-content" style="min-height:70px;line-height:1.65;color:var(--text-secondary)">尚未生成报告。</div>
-    <details id="ai-preview" style="display:none;margin-top:12px">
-      <summary style="cursor:pointer;color:var(--accent)">实际发送给 AI 的清洗数据</summary>
-      <pre id="ai-preview-content" style="white-space:pre-wrap;overflow:auto;max-height:360px;background:var(--bg);padding:12px;border-radius:8px;margin-top:8px;font-size:0.75rem"></pre>
-    </details>
+    <div class="split" id="rank-panels" data-list="app">
+      <article class="panel">
+        <div class="panel-head"><h2>应用使用时长</h2>
+          <select id="app-range" aria-label="应用统计范围"><option value="1">当日</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部历史</option></select>
+        </div>
+        <p class="caption" id="app-period"></p><div class="ranking" id="app-list"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>访问站点</h2>
+          <select id="site-range" aria-label="站点统计范围"><option value="1">当日</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部历史</option></select>
+        </div>
+        <p class="caption" id="site-period"></p><div class="ranking" id="site-list"></div>
+      </article>
+    </div>
+  </section>
 
-    <!-- Inline chat (shown after report is generated) -->
-    <div id="ai-chat-area" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
-      <h3 style="font-size:0.9rem;margin-bottom:10px;color:var(--text-secondary)">💬 追问 AI</h3>
-      <p style="font-size:0.78rem;margin-bottom:8px">追问会把报告正文、当前问题和近期对话发送到报告使用的 AI 接口。</p>
-      <div id="chat-messages" style="max-height:340px;overflow-y:auto;padding:4px 0;margin-bottom:10px"></div>
-      <div style="display:flex;gap:8px;align-items:flex-end">
-        <textarea id="chat-input" rows="1" placeholder="输入问题，例如：我今天效率最高的是哪个时段？" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChatMessage();}" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:0.85rem;resize:none;min-height:42px;max-height:120px;font-family:inherit"></textarea>
-        <button type="button" id="chat-send-btn" onclick="sendChatMessage()" style="background:var(--accent);color:white;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;font-size:0.85rem;white-space:nowrap">发送</button>
+  <section id="activity" class="view" aria-label="活动记录" hidden>
+    <article class="panel">
+      <div class="panel-head wrap">
+        <h2>最近活动</h2>
+        <div class="filters">
+          <label class="search"><i data-icon="search"></i><input type="search" id="search" aria-label="筛选已加载记录" placeholder="搜索应用或窗口标题"></label>
+          <select id="limit" aria-label="最近记录数量"><option value="15">最近 15 条</option><option value="50" selected>最近 50 条</option><option value="100">最近 100 条</option><option value="500">最近 500 条</option></select>
+          <button id="privacy" class="secondary" aria-pressed="false"><i data-icon="eyeOff"></i><span>隐藏标题</span></button>
+        </div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
-        <span id="chat-status" style="font-size:0.75rem;color:var(--text-secondary)"></span>
-        <button type="button" onclick="clearChatHistory()" style="background:none;border:none;color:var(--text-secondary);font-size:0.75rem;cursor:pointer;text-decoration:underline">清空对话</button>
+      <p class="caption" id="result-count" role="status"></p><div id="recent-table"></div>
+    </article>
+  </section>
+
+  <section id="report" class="view" aria-label="AI 报告" hidden>
+    <article id="ai-report-card" class="panel">
+      <h2><i data-icon="stars"></i>AI 使用报告</h2>
+      <div class="report-form">
+        <label>统计范围<select id="ai-report-range"><option value="today">今日</option><option value="yesterday">昨天</option><option value="yesterday_today">昨天和今天</option><option value="recent_7_days">最近 7 天</option><option value="recent_30_days">最近 30 天</option><option value="all">全部历史</option></select></label>
+        <label>详细程度<select id="ai-report-detail"><option value="concise">简洁</option><option value="standard" selected>标准</option><option value="detailed">详细</option></select></label>
+        <label>分析模型<select id="ai-report-model" disabled><option value="">正在读取</option></select></label>
+        <button id="ai-preview-button" class="secondary" disabled>查看发送内容</button>
+        <button id="ai-generate" class="primary" disabled>生成报告</button>
       </div>
+      <p id="ai-disclosure"></p>
+      <p id="ai-report-status" role="status"></p>
+      <details id="ai-preview" style="display:none"><summary>发送给 AI 的清洗数据</summary><pre id="ai-preview-content"></pre></details>
+    </article>
+    <article class="panel report-body">
+      <div class="panel-head wrap"><h2>分析结果</h2><span id="ai-report-meta"></span></div>
+      <div id="ai-report-content">正在读取报告…</div>
+      <div id="ai-chat-area" class="detail" style="display:none">
+        <h3>追问 AI</h3>
+        <p class="caption">发送时，报告正文、当前问题和近期对话会交给生成报告的 AI 接口。</p>
+        <div id="chat-messages" role="log"></div>
+        <div class="compose">
+          <textarea id="chat-input" rows="2" maxlength="2000" aria-label="追问内容" placeholder="例如，哪些应用占用了我最多的时间？"></textarea>
+          <button id="chat-send-btn" class="primary">发送</button>
+        </div>
+        <div class="panel-head">
+          <span id="chat-status" role="status"></span>
+          <button class="link" id="chat-clear" aria-controls="chat-clear-confirm">清空对话</button>
+        </div>
+        <div id="chat-clear-confirm" hidden>清空当前报告的对话记录？
+          <button class="link" id="confirm-clear">确认清空</button><button class="link" id="cancel-clear">取消</button>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <section id="settings" class="view" aria-label="系统设置" hidden>
+    <div class="split">
+      <article class="panel">
+        <h2>偏好设置</h2>
+        <label class="setting"><span>外观主题<small>保存在当前浏览器</small></span>
+          <select id="appearance"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+        <label class="setting"><span>浏览器插件同步<small>允许本机接收浏览器插件上报的站点信息</small></span>
+          <input type="checkbox" id="browser-toggle" role="switch" disabled></label>
+        <label class="setting"><span>开机自启<small>登录 Windows 后自动启动追踪服务</small></span>
+          <input type="checkbox" id="autostart-toggle" role="switch" disabled></label>
+        <div class="setting"><span>本地备份<small>按当前保留策略保存数据库副本</small></span><button class="secondary" id="backup"><i data-icon="download"></i>立即备份</button></div>
+        <p id="setting-status" role="status"></p>
+      </article>
+      <article class="panel">
+        <h2>采集状态</h2>
+        <dl id="system-info">
+          <dt>追踪服务</dt><dd id="tracker-health">—</dd>
+          <dt>本机时间</dt><dd id="clock">—</dd>
+          <dt>追踪模式</dt><dd id="tracking-mode">—</dd>
+          <dt>空闲判定</dt><dd id="idle-threshold">—</dd>
+          <dt>最近轮询</dt><dd id="last-poll">—</dd>
+          <dt>轮询间隔</dt><dd id="poll-interval">—</dd>
+          <dt>累计轮询</dt><dd id="poll-count">—</dd>
+          <dt>数据库大小</dt><dd id="db-size">—</dd>
+          <dt>当前会话</dt><dd id="session-info">—</dd>
+        </dl>
+      </article>
     </div>
-  </div>
-
-  <!-- Recent Activity -->
-  <div class="recent-box">
-    <h3>最近活动</h3>
-    <div id="recent-table"></div>
-  </div>
-
-</div>
-
-<!-- Modal for daily detail -->
-<div class="modal-overlay" id="day-modal">
-  <div class="modal-box">
-    <button class="modal-close" onclick="closeModal()">&times;</button>
-    <h3 id="modal-date">--</h3>
-    <canvas id="chart-day-detail" style="max-height:350px"></canvas>
-  </div>
-</div>
-
+  </section>
+</main>
 <script>
-const API = '/api/v1';
+// ── icons ──
+// Self-contained symbols. Only the fixed drawings below enter the SVG markup.
+const paths = {
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  boxes: 'M3 4h18v16H3z M3 9h18 M9 9v11',
+  history: 'M3 5v5h5 M3 10a9 9 0 1 1 1.2 7 M12 7v5l3 2',
+  stars: 'M10 3Q11 11 18 12Q11 13 10 21Q9 13 2 12Q9 11 10 3Z M19 2v6m-3-3h6 M19 16v4m-2-2h4',
+  settings:
+    'M9.7 2h4.6l.7 2.7 2 .99 2.6-.73 2.3 4-2 2v2.1l2 2-2.3 4-2.6-.75-2 .99-.7 2.7H9.7L9 19.3l-2-1-2.6.75-2.3-4 2-2v-2.1l-2-2 2.3-4 2.6.75 2-1z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
+  pulse: 'M1 12h5l3-9 5 18 3-9h6',
+  monitor: 'M4 3.5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2 M12 18v3M8 21h8',
+  database: 'M4 6c0-5 16-5 16 0S4 11 4 6v12c0 5 16 5 16 0V6 M4 12c0 5 16 5 16 0',
+  moon: 'M21 14a9.5 9.5 0 0 1-11-11A9.2 9.2 0 1 0 21 14z',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M20 4l-1.6 1.6M5.6 18.4 4 20',
+  left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
+  refresh: 'M20 10a8.3 8.3 0 0 0-14-4L3 9M3 4v5h5 M4 14a8.3 8.3 0 0 0 14 4l3-3M21 20v-5h-5',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z M7.5 3v4m9-4v4M3 10h18',
+  timer: 'M20.5 13.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0 M10 2h4 M18.5 7.5l1.7-1.7M12 13.5l3-4',
+  coffee: 'M3 8h14v6q0 4-4 4H7q-4 0-4-4Z M17 9h2a3 3 0 0 1 0 6h-2 M6 2v2m4-2v2m4-2v2 M3 21h15',
+  windows: 'M3 4h18v16H3z M3 9h18 M6 6.5h.1m2.7 0h.1',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+  eyeOff: 'M3 3l18 18M10 5Q17 3 22 12l-3 4M6 6Q4 8 2 12q6 10 15 6 M10 10a3 3 0 0 0 4 4',
+  eye: 'M2 12q10-15 20 0-10 15-20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+};
+function icon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+}
+const appNames = {
+  msedge: 'Microsoft Edge',
+  chrome: 'Google Chrome',
+  explorer: '文件资源管理器',
+  code: 'Visual Studio Code',
+  notepad: '记事本',
+  taskmgr: '任务管理器',
+  weixin: '微信',
+  wechat: '微信',
+  powershell: 'PowerShell',
+  firefox: 'Firefox',
+};
+function processLabel(name) {
+  const raw = (name || '').replace(/\.exe$/i, '');
+  return Object.hasOwn(appNames, raw.toLowerCase()) ? appNames[raw.toLowerCase()] : raw || '未知应用';
+}
 
-// ---- Helpers ----
-function fmtDuration(seconds) {
-  const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  const hours = Math.floor(value / 3600);
-  const minutes = Math.floor((value % 3600) / 60);
-  return hours + '小时' + minutes + '分钟' + (value % 60) + '秒';
-}
-function fmtTime(iso) {
-  if (!iso) return '--';
-  return iso.split(' ')[1] || iso;
-}
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-function updateClock() {
-  document.getElementById('clock').textContent = new Date().toLocaleTimeString('zh-CN');
-}
-
-// ---- Chart instances ----
-let weeklyChart, pieChart, timelineChart, categoryChart, sitesChart, dayDetailChart;
-let currentDays = 7;
-let currentPieRange = 'today'; // 应用占比饼图范围:today | 7 | 30 | all
-let currentSitesRange = 'today'; // 访问站点范围:today | 7 | 30 | all
-let currentTimelineDate = 'today';
-
-function initCharts() {
-  if (typeof Chart === 'undefined') {
-    document.getElementById('chart-unavailable').hidden = false;
-    return;
+const appArt = {
+  chatgpt: Array.from(
+    { length: 6 },
+    (_, i) =>
+      `<path transform="rotate(${i * 60} 16 16)" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linejoin="round" d="M11.5 18.6V8.5l5.2-3A7.5 7.5 0 0 1 28 12.8"/>`
+  ).join(''),
+  chrome:
+    '<circle cx="16" cy="16" r="15" fill="#ffca28"/><path fill="#e94335" d="M3.05 8.4A15 15 0 0 1 29.4 9.25H16L10 19.5Z"/><path fill="#25a35a" d="M3.05 8.4A15 15 0 0 0 16 31l7-12-13 .5Z"/><circle cx="16" cy="16" r="6.45" fill="#4285f4" stroke="white" stroke-width="1.6"/>',
+  msedge:
+    '<path fill="#0a77c8" d="M1 17A15 15 0 0 0 29 23C16 29 4 14 16 10Q8 5 1 17"/> <path fill="#0ca8ef" d="M1 17C2 3 18 0 23 11L19 15C12 7 1 19 10 29Q1 25 1 17"/> <path fill="#05c4a4" d="M1 16C3 0 24-6 30 11C35 28 10 23 15 16C22 18 19 8 11 8C6 8 3 11 1 16Z"/><path fill="#0953a6" d="M15 13C10 18 19 26 29 23Q24 31 14 28C6 25 7 15 15 13"/>',
+  explorer:
+    '<path fill="#ffac12" d="M1 7Q1 5 3 5H14l4 3h11q2 0 2 2v16H1Z"/><path fill="#fff" d="M3 10h26v8H3Z"/><path fill="#ffd453" d="M1 11h13l3 2h14v12q0 2-2 2H3q-2 0-2-2Z"/><rect x="10" y="21" width="12" height="5" rx="1" fill="#2189d7"/>',
+  code: '<path fill="#008be8" d="m1 10 4-4 19 15V11L5 26l-4-4L22 1l9 4v22l-9 4z"/><path fill="#0461a2" d="M22 1v30l9-4V5z"/>',
+  antigravity:
+    '<path fill="#4776f5" d="M1 26C9 22 8 5 16 5s7 17 15 21h-7c-6 0-6-12-8-12s-2 12-8 12Z"/><path fill="#ef5347" d="M10 10q6-10 12 0l-6 4Z"/><path fill="#f6b21d" d="M1 26q6-2 8-11l4 5q-1 7-12 6"/>',
+  notepad:
+    '<rect x="5" y="3" width="22" height="26" rx="3" fill="#439de6"/><path fill="#c7ebff" d="M7 8h18v19H7z"/><path stroke="#3984ba" stroke-width="1.4" d="M10 12h12m-12 4h12m-12 4h9"/>',
+  github:
+    '<circle cx="16" cy="16" r="15" fill="currentColor"/><path fill="var(--card-bg)" d="M11 25v-3Q3 19 7 12l-.2-5 5 2h8l5-2-.2 5Q29 19 21 22v6H11Z"/>',
+  bilibili:
+    '<path d="M10 3l5 5m7-5-5 5" fill="none" stroke="#fa739c" stroke-width="3"/><rect x="1" y="7" width="30" height="21" rx="6" fill="#fa739c"/><path stroke="white" stroke-width="3" d="M10 14v6m12-6v6"/>',
+};
+function appIcon(name, site = false) {
+  const key = (name || '').toLowerCase().replace(/^www\.|\.exe$|\.com$/g, '');
+  if (Object.hasOwn(appArt, key)) {
+    return `<span class="app-icon" aria-hidden="true"><svg viewBox="0 0 32 32">${appArt[key]}</svg></span>`;
   }
-  Chart.defaults.plugins.tooltip.callbacks.label = context =>
-    (context.label ? context.label + '　' : '') + fmtDuration(context.raw);
-  const fontColor = getComputedStyle(document.body).getPropertyValue('--text-secondary').trim();
-  const gridColor = getComputedStyle(document.body).getPropertyValue('--border').trim();
+  if (site) return '<span class="app-icon generic">' + icon('globe') + '</span>';
+  const initial = Array.from(processLabel(name))[0].toUpperCase();
+  return `<span aria-hidden="true" class="app-icon generic" style="--h:${(initial.codePointAt(0) * 47) % 360}">${escapeHtml(initial)}</span>`;
+}
 
-  weeklyChart = new Chart(document.getElementById('chart-weekly'), {
+// ── landscape ──
+// A procedural panoramic print. Keep the sun and lighthouse circular at every width.
+function paintLandscape() {
+  const canvas = $('landscape');
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const scale = Math.min(2, window.devicePixelRatio || 1);
+  const night = document.documentElement.dataset.theme === 'dark';
+  const width = Math.round(rect.width * scale),
+    height = Math.round(rect.height * scale);
+  const key = [width, height, night].join();
+  if (canvas.dataset.size === key) return;
+  canvas.dataset.size = key;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  // Scene coordinates: 800 × 200, with extra breathing space to the left.
+  const unit = Math.min(height / 200, width / 780);
+  ctx.setTransform(unit, 0, 0, unit, width - 800 * unit, height - 200 * unit);
+  let seed = 123;
+  const rand = () => (seed = Math.imul(16807, seed) >>> 0) / 4294967296;
+  const gradient = (y1, y2, colors) => {
+    const g = ctx.createLinearGradient(0, y1, 0, y2);
+    colors.forEach((c, i) => g.addColorStop(i / (colors.length - 1), c));
+    return g;
+  };
+  const fill = (color, path) => {
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(path));
+  };
+  const disk = (x, y, r, color) => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  const shades = night
+    ? ['#62617d', '#515773', '#3b475c', '#303951', '#242b40', '#191e31', '#111a24']
+    : ['#ffd49f', '#ffbc82', '#ff9f62', '#f37e47', '#d76033', '#a8442d', '#71302a'];
+  const sky = night ? ['#1f273d', '#565570', '#bb7765'] : ['#ffcf9f', '#ffe6bf', '#fff4cd'];
+  ctx.fillStyle = gradient(-10, 149, sky);
+  ctx.fillRect(-width / unit, 200 - height / unit, 800 + width / unit, height / unit);
+  const sunX = 504,
+    sunY = 77;
+  const glow = ctx.createRadialGradient(sunX, sunY, 32, sunX, sunY, 189);
+  glow.addColorStop(0, night ? '#faf5f824' : '#fff7cdbb');
+  glow.addColorStop(1, '#fff2ce00');
+  disk(sunX, sunY, 189, glow);
+  disk(sunX, sunY, 38, night ? '#ffe1b4' : '#fffcdf');
+  if (night) {
+    for (let i = 0; i < 120; i++) disk(rand() * 800, rand() * 88, rand() * 0.9, '#fff7dbbb');
+  }
+  // Thin wind-swept clouds
+  for (const [x, y, w] of [
+    [217, 39, 119],
+    [345, 61, 57],
+    [562, 45, 90],
+    [604, 41, 74],
+    [660, 23, 119],
+    [382, 88, 140],
+    [136, 76, 125],
+  ]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(w / 100, 1);
+    fill(night ? '#ddd9f01a' : '#fffbe663', 'M0 0Q3 -1 18 -2Q27 -2 33 -4Q43 -7 54 -5Q63 -4 65 -3L100 0Z');
+    ctx.restore();
+  }
+  function pine(x, y, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x - h * 0.012, y - h, h * 0.024, h * 1.04);
+    ctx.beginPath();
+    for (const side of [1, -1]) {
+      ctx.moveTo(x, y - h);
+      for (let j = 1; j <= 11; j++) {
+        const branch = (h * j) / 13;
+        ctx.lineTo(x + side * branch * (0.14 + rand() * 0.14), y - h + branch);
+        ctx.lineTo(x + side * branch * 0.065, y - h + branch * 0.91);
+      }
+      ctx.lineTo(x, y - h * 0.1);
+    }
+    ctx.fill();
+  }
+  function ridge(points, color, roughness, trees = 0, base = 202) {
+    const outline = [];
+    function segment(x, y, u, v, r) {
+      if (u - x < 1) {
+        outline.push([x, y]);
+        return;
+      }
+      const a = (x + u) / 2,
+        b = (y + v) / 2 + (rand() - 0.5) * r;
+      segment(x, y, a, b, r * 0.64);
+      segment(a, b, u, v, r * 0.64);
+    }
+    for (let i = 1; i < points.length; i++) segment(...points[i - 1], ...points[i], roughness);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], base);
+    for (const [x, y] of outline) ctx.lineTo(x, y);
+    ctx.lineTo(points.at(-1)[0], base);
+    ctx.fill();
+    if (trees) {
+      for (const [x, y] of outline) if (rand() < 0.43) pine(x, y + 1, (0.18 + rand() ** 3) * trees, color);
+    }
+  }
+  ridge(
+    [
+      [-30, 91],
+      [89, 63],
+      [147, 81],
+      [219, 50],
+      [274, 79],
+      [346, 62],
+      [386, 81],
+      [423, 74],
+      [483, 108],
+      [572, 74],
+      [597, 80],
+      [654, 51],
+      [699, 67],
+      [733, 39],
+      [803, 58],
+    ],
+    gradient(50, 141, [shades[0], sky[2]]),
+    11
+  );
+  ridge(
+    [
+      [-30, 115],
+      [103, 82],
+      [200, 99],
+      [277, 76],
+      [340, 93],
+      [381, 88],
+      [451, 112],
+      [497, 115],
+      [554, 98],
+      [601, 89],
+      [638, 97],
+      [716, 66],
+      [795, 54],
+      [805, 51],
+    ],
+    gradient(69, 140, [shades[1], shades[0]]),
+    8
+  );
+  ridge(
+    [
+      [0, 92],
+      [85, 110],
+      [159, 87],
+      [230, 106],
+      [297, 94],
+      [374, 119],
+      [455, 128],
+      [521, 134],
+      [583, 115],
+      [662, 93],
+      [728, 96],
+      [805, 79],
+    ],
+    gradient(92, 143, [shades[2], shades[0]]),
+    7,
+    3
+  );
+  ridge(
+    [
+      [0, 90],
+      [99, 108],
+      [153, 115],
+      [227, 108],
+      [318, 132],
+      [398, 137],
+      [443, 150],
+      [508, 153],
+      [577, 142],
+      [628, 123],
+      [690, 112],
+      [802, 97],
+    ],
+    gradient(107, 150, [shades[3], shades[1]]),
+    5,
+    6
+  );
+  // Lake and sun path
+  ctx.fillStyle = gradient(142, 202, night ? ['#ab796e', '#444462'] : ['#ffedb9', '#ffa85f']);
+  ctx.fillRect(0, 142, 800, 61);
+  for (let i = 0; i < 840; i++) {
+    const x = rand() * 800,
+      y = 142 + rand() * 60;
+    ctx.fillStyle = rand() > 0.5 ? '#fff6cc6b' : '#9a55361a';
+    ctx.fillRect(x, y, rand() * 29 + 0.4, rand() * 1.1 + 0.25);
+  }
+  for (let i = 0; i < 175; i++) {
+    const y = rand() * 60;
+    ctx.fillStyle = night ? '#ffdda860' : '#fffed5bb';
+    ctx.fillRect(sunX + (rand() - 0.5) * (86 - y) * rand() - 6, y + 142, rand() * 15, rand() * 1.2 + 0.3);
+  }
+  ridge(
+    [
+      [0, 115],
+      [192, 123],
+      [247, 128],
+      [322, 145],
+      [375, 151],
+      [409, 154],
+      [415, 154],
+    ],
+    shades[3],
+    3,
+    5,
+    155
+  );
+  ridge(
+    [
+      [0, 108],
+      [139, 135],
+      [213, 142],
+      [274, 158],
+      [309, 165],
+      [346, 173],
+    ],
+    shades[4],
+    4,
+    10,
+    174
+  );
+  ridge(
+    [
+      [0, 107],
+      [110, 126],
+      [195, 165],
+      [239, 170],
+      [294, 184],
+      [336, 192],
+      [355, 202],
+    ],
+    shades[5],
+    5,
+    19
+  );
+  // The tower stands on a promontory, behind the pines.
+  ridge(
+    [
+      [563, 155],
+      [608, 149],
+      [637, 135],
+      [682, 123],
+      [749, 126],
+      [802, 110],
+    ],
+    shades[4],
+    4,
+    5,
+    156
+  );
+  ctx.save();
+  ctx.translate(687, 126);
+  const ink = shades[6];
+  fill(night ? '#b69a86' : '#fff2c7', 'M-8 0L-4 -42H4L8 0Z');
+  fill(shades[5], 'M0 0V-42H4L8 0Z');
+  fill(
+    ink,
+    'M-8 -41H8L5 -38H-5Z M-7 -53L0 -59L7 -53Z M-5 -53H5V-42H-5Z M-1 -58V-63H0V-58Z M-4 -26H-2V-21H-4Z M-5 -11H-2V0H-5Z'
+  );
+  ctx.fillStyle = '#ffdb86';
+  ctx.fillRect(-4, -52, 4, 8);
+  ctx.fillRect(1, -52, 3, 8);
+  fill(ink, 'M7 -13H21L27 -6H7Z M-31 -5L-25 -12H-11L-7 -5Z');
+  ctx.fillStyle = night ? '#9c715c' : '#ffdb9d';
+  ctx.fillRect(-29, -5, 20, 6);
+  ctx.fillRect(8, -6, 17, 7);
+  ctx.restore();
+  ridge(
+    [
+      [575, 172],
+      [602, 163],
+      [625, 159],
+      [651, 138],
+      [665, 125],
+      [705, 123],
+      [737, 115],
+      [803, 94],
+    ],
+    gradient(130, 170, [shades[5], shades[4]]),
+    6,
+    4,
+    173
+  );
+  ridge(
+    [
+      [550, 202],
+      [609, 183],
+      [659, 169],
+      [698, 147],
+      [742, 126],
+      [781, 110],
+      [806, 92],
+    ],
+    shades[5],
+    5,
+    18
+  );
+  ridge(
+    [
+      [628, 202],
+      [685, 185],
+      [749, 151],
+      [802, 137],
+    ],
+    shades[6],
+    7,
+    30
+  );
+  for (const [x, y, h] of [
+    [722, 149, 30],
+    [735, 140, 52],
+    [755, 149, 39],
+    [772, 150, 98],
+    [797, 148, 72],
+    [658, 185, 25],
+    [686, 181, 41],
+    [713, 185, 55],
+    [246, 181, 35],
+    [219, 181, 49],
+    [195, 186, 60],
+  ])
+    pine(x, y, h, shades[6]);
+  // A small sailboat
+  fill(ink, 'M443 169h22l-4 3h-14Z M453 168v-21h.8v21Z');
+  fill('#fff5d8', 'M451 167h-8l8-17Z M455 167v-15l7 15Z');
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = '#7b402438';
+    ctx.fillRect(447 + rand() * 7, 173 + i * 1.6, rand() * 11, 0.85);
+  }
+  for (const [x, y, s] of [
+    [403, 42, 1],
+    [424, 34, 0.69],
+    [418, 53, 0.55],
+    [566, 68, 0.7],
+    [580, 62, 0.46],
+  ]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    fill(ink, 'M-9 -4Q-3 -4 0 0Q3 -3 9 -3Q3 -2 0 2Q-4 -2 -9 -4');
+    ctx.restore();
+  }
+  // Fine print grain, drawn just once per size or theme change.
+  const bitmap = ctx.getImageData(0, 0, width, height);
+  const pixels = bitmap.data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const grain = (rand() - 0.5) * 13;
+    for (let j = i; j < i + 3; j++) pixels[j] += grain;
+  }
+  ctx.putImageData(bitmap, 0, 0);
+  if (rect.width > 560) {
+    const fade = ctx.createLinearGradient(-32, 0, 222, 0);
+    fade.addColorStop(0, '#000');
+    fade.addColorStop(0.2, '#000');
+    fade.addColorStop(1, '#0000');
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = fade;
+    ctx.fillRect(-width / unit, 200 - height / unit, width / unit + 224, height / unit);
+  }
+}
+
+// ── overview ──
+let weeklyChart, timelineChart, categoryChart;
+let currentDays = 7;
+const palette = [
+  '#fc753d',
+  '#f8b649',
+  '#50b19f',
+  '#6885df',
+  '#a08cdd',
+  '#ef7f80',
+  '#6bafdc',
+  '#aa947e',
+  '#94b956',
+  '#c275a0',
+];
+const css = (name) =>
+  getComputedStyle(document.documentElement)
+    .getPropertyValue('--' + name)
+    .trim();
+const hourLabel = (h) => String(h).padStart(2, '0') + ':00';
+
+function axis(unit, max, step) {
+  const ticks = { color: css('muted'), padding: 8, font: { size: 12 }, maxRotation: 0 };
+  return {
+    x: { border: { display: false }, grid: { display: false }, ticks: { ...ticks, maxTicksLimit: 7 } },
+    y: {
+      beginAtZero: true,
+      max,
+      border: { display: false, dash: [4, 4] },
+      grid: { color: css('grid'), drawTicks: false },
+      ticks: {
+        ...ticks,
+        stepSize: step,
+        callback: (v) => (v === 0 ? '0' : v / (unit === 'h' ? 3600 : 60) + unit),
+      },
+    },
+  };
+}
+function initCharts() {
+  if (typeof Chart === 'undefined') return;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.animation = false;
+  Chart.defaults.maintainAspectRatio = false;
+  Chart.defaults.plugins.legend.display = false;
+  Object.assign(Chart.defaults.plugins.tooltip, {
+    displayColors: false,
+    padding: 11,
+    cornerRadius: 9,
+    backgroundColor: '#252937',
+  });
+  // Keep Chart.js's other callbacks (including the default item colors).
+  Chart.defaults.plugins.tooltip.callbacks.label = (ctx) => fmtDuration(ctx.raw);
+  const interaction = { mode: 'index', intersect: false };
+  weeklyChart = new Chart($('chart-weekly'), {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        {
+          data: [],
+          fill: true,
+          cubicInterpolationMode: 'monotone',
+          borderColor: css('accent'),
+          borderWidth: 3,
+          pointBackgroundColor: css('card-bg'),
+          pointBorderWidth: 2.5,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          pointHoverBorderWidth: 3,
+          pointHitRadius: 10,
+          backgroundColor: ({ chart }) => {
+            const g = chart.ctx.createLinearGradient(0, 0, 0, chart.height || 210);
+            g.addColorStop(0, '#ff783b52');
+            g.addColorStop(0.95, '#ff9a4005');
+            return g;
+          },
+        },
+      ],
+    },
+    options: {
+      interaction,
+      scales: axis('h', 43200, 10800),
+      layout: { padding: { right: 5, top: 3 } },
+      onClick: (_, items) => {
+        if (items.length) showDayDetail(weeklyChart.dates[items[0].index]);
+      },
+      plugins: {
+        tooltip: { callbacks: { title: (items) => items[0]?.chart.dates?.[items[0].dataIndex] || '' } },
+      },
+    },
+  });
+  timelineChart = new Chart($('chart-timeline'), {
     type: 'bar',
-    data: { labels: [], datasets: [{ label: '活跃时长', data: [], backgroundColor: '#818cf8', borderRadius: 4 }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      onClick: (e, el) => { if (el.length) showDayDetail(weeklyChart.fullDates?.[el[0].index]); },
-      plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor } }, y: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } } }
-    }
+    data: {
+      labels: [],
+      datasets: [
+        {
+          data: [],
+          backgroundColor: css('accent'),
+          borderRadius: 5,
+          barPercentage: 0.86,
+          categoryPercentage: 0.85,
+        },
+      ],
+    },
+    options: {
+      interaction,
+      scales: axis('m', 3600, 900),
+      plugins: { tooltip: { callbacks: { afterLabel: (ctx) => ctx.chart.hourApps?.[ctx.dataIndex] || '' } } },
+    },
   });
-
-  dayDetailChart = new Chart(document.getElementById('chart-day-detail'), {
-    type: 'doughnut',
-    data: { labels: [], datasets: [{ data: [], backgroundColor: ['#818cf8','#22c55e','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'] }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'right', labels: { color: fontColor, padding: 10, font: { size: 11 } } } }
-    }
-  });
-
-  pieChart = new Chart(document.getElementById('chart-pie'), {
-    type: 'doughnut',
-    data: { labels: [], datasets: [{ data: [], backgroundColor: ['#818cf8','#22c55e','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'] }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'right', labels: { color: fontColor, padding: 12, font: { size: 11 } } } }
-    }
-  });
-
-  timelineChart = new Chart(document.getElementById('chart-timeline'), {
-    type: 'bar',
-    data: { labels: Array.from({length:24},(_,i)=>i+'时'), datasets: [{ label: '活跃时长', data: Array(24).fill(0), backgroundColor: '#a5b4fc', borderRadius: 2 }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor, maxTicksLimit: 12 } }, y: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } } }
-    }
-  });
-
-  categoryChart = new Chart(document.getElementById('chart-categories'), {
-    type: 'doughnut',
-    data: { labels: [], datasets: [{ data: [], backgroundColor: ['#818cf8','#22c55e','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316'] }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'right', labels: { color: fontColor, padding: 10, font: { size: 11 } } } }
-    }
-  });
-
-  sitesChart = new Chart(document.getElementById('chart-sites'), {
-    type: 'bar',
-    data: { labels: [], datasets: [{ label: '站点时长', data: [], backgroundColor: '#a5b4fc', borderRadius: 4 }] },
-    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y',
-      plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: fontColor, callback: fmtDuration }, grid: { color: gridColor } }, y: { ticks: { color: fontColor, font: { size: 11 } } } }
-    }
-  });
+  initCategoryChart();
+}
+function updateChartTheme() {
+  for (const c of [weeklyChart, timelineChart]) {
+    if (!c) continue;
+    for (const scale of ['x', 'y']) c.options.scales[scale].ticks.color = css('muted');
+    c.options.scales.y.grid.color = css('grid');
+    if (c === weeklyChart) {
+      c.data.datasets[0].pointBackgroundColor = css('card-bg');
+      c.data.datasets[0].borderColor = css('accent');
+    } else c.data.datasets[0].backgroundColor = css('accent');
+    c.update('none');
+  }
+  categoryChart?.update('none');
+}
+function resetOverview() {
+  for (const id of ['today-active', 'today-idle', 'window-count', 'daily-average', 'peak-time']) set(id, '—');
+  for (const id of ['top-apps', 'category-legend', 'category-count', 'trend-keys', 'hour-data']) set(id, '');
+  for (const chart of [weeklyChart, timelineChart, categoryChart]) {
+    if (!chart) continue;
+    chart.data.labels = [];
+    chart.data.datasets[0].data = [];
+    chart.update('none');
+  }
+  categorySnapshot = undefined;
+  $('expand-categories').hidden = true;
 }
 
-// ---- Data loading ----
-async function loadSummary() {
-  try {
-    const res = await fetch(`${API}/stats/summary?date=today`);
-    const json = await res.json();
-    const d = json.data;
-    if (!d) return;
-
-    document.getElementById('today-active').textContent = fmtDuration(d.total_seconds);
-    document.getElementById('today-idle').textContent = d.idle_seconds > 0 ? `空闲 ${fmtDuration(d.idle_seconds)}` : '';
-
-    if (d.top_processes && d.top_processes.length > 0) {
-      const top = d.top_processes[0];
-      document.getElementById('top-app').textContent = top.process_name.replace('.exe','');
-      document.getElementById('top-app-time').textContent = fmtDuration(top.total_seconds);
+function loadSummary() {
+  return read('时间摘要', '/stats/summary?date=' + selectedDate, (d) => {
+    const seconds = d.total_seconds;
+    set(
+      'active-label',
+      !seconds && !d.idle_seconds ? '暂无记录' : selectedDate === 'today' ? '今日活跃时长' : '当日活跃时长'
+    );
+    $('today-active').innerHTML =
+      `${Math.floor(seconds / 3600)}<small>小时</small>${Math.floor(seconds / 60) % 60}<small>分</small>${seconds % 60}<small>秒</small>`;
+    set('today-idle', brief(d.idle_seconds));
+    set('window-count', d.window_count.toLocaleString() + ' 条');
+    renderRanking('top-apps', d.top_processes.slice(0, 5));
+  });
+}
+function trendScale(max) {
+  const hours = Math.ceil(max / 3600);
+  const step = [1, 2, 3, 4, 6].find((x) => hours <= x * 4) || Math.ceil(hours / 4);
+  return { max: step * 4 * 3600, step: step * 3600 };
+}
+function loadDaily() {
+  const { from, to } = rangeDates(currentDays);
+  return read('活跃趋势', `/stats/daily?date_from=${from}&date_to=${to}`, ({ daily }) => {
+    const values = daily.map((d) => d.total_seconds);
+    const avg = values.reduce((a, b) => a + b, 0) / currentDays;
+    $('daily-average').innerHTML = '日均活跃 <b>' + brief(avg) + '</b>';
+    const buttons = $('trend-keys');
+    if (!buttons.contains(document.activeElement)) {
+      buttons.replaceChildren(
+        ...daily.map((day) => {
+          const b = document.createElement('button');
+          b.textContent = day.date + ' · ' + fmtDuration(day.total_seconds);
+          b.addEventListener('click', () => showDayDetail(day.date));
+          return b;
+        })
+      );
     }
-
-  } catch(e) { console.error('summary', e); }
-}
-
-// 本地时区 YYYY-MM-DD(与后端日期口径一致)
-function localDateStr(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-// 按范围计算 date_from/date_to(本地时区)
-function rangeDates(range) {
-  const today = localDateStr(new Date());
-  if (range === 'all') return { from: '2000-01-01', to: today }; // 早于库内最早记录,即全量
-  const days = range === '30' ? 29 : (range === '7' ? 6 : 0);
-  if (days === 0) return { from: today, to: today };
-  const d = new Date(); d.setDate(d.getDate() - days);
-  return { from: localDateStr(d), to: today };
-}
-
-// 应用占比饼图:按范围从 /stats/processes 拉取聚合数据
-async function loadPie() {
-  if (!pieChart) return;
-  try {
-    const { from, to } = rangeDates(currentPieRange);
-    const res = await fetch(`${API}/stats/processes?date_from=${from}&date_to=${to}&limit=10`);
-    const json = await res.json();
-    const procs = json.data?.processes || [];
-    const emptyEl = document.getElementById('pie-empty');
-    if (procs.length === 0) {
-      pieChart.data.labels = [];
-      pieChart.data.datasets[0].data = [];
-      pieChart.update();
-      if (emptyEl) emptyEl.style.display = 'flex'; // 无数据空态
-      return;
-    }
-    if (emptyEl) emptyEl.style.display = 'none';
-    pieChart.data.labels = procs.map(p => p.process_name.replace('.exe',''));
-    pieChart.data.datasets[0].data = procs.map(p => p.total_seconds);
-    pieChart.update();
-  } catch(e) { console.error('pie', e); }
-}
-
-function onPieRangeChange() {
-  currentPieRange = document.getElementById('pie-range-select').value;
-  loadPie();
-}
-
-async function loadDaily() {
-  if (!weeklyChart) return;
-  try {
-    const res = await fetch(`${API}/stats/daily?days=${currentDays}`);
-    const json = await res.json();
-    const daily = json.data?.daily || [];
-
-    const labels = daily.map(d => d.date.slice(5));
-    const data = daily.map(d => d.total_seconds);
-
-    weeklyChart.data.labels = labels;
-    weeklyChart.data.datasets[0].data = data;
-    weeklyChart.fullDates = daily.map(d => d.date);
+    buttons.classList.toggle('fallback', !weeklyChart);
+    if (!weeklyChart) return;
+    const scale = trendScale(Math.max(0, ...values));
+    weeklyChart.options.scales.y.max = scale.max;
+    weeklyChart.options.scales.y.ticks.stepSize = scale.step;
+    weeklyChart.dates = daily.map((d) => d.date);
+    weeklyChart.data.labels = daily.map((d) => d.date.slice(5).replace('-', '/'));
+    Object.assign(weeklyChart.data.datasets[0], {
+      data: values,
+      pointRadius: currentDays === 7 ? 4 : currentDays === 14 ? 3 : 1.5,
+    });
     weeklyChart.update();
-  } catch(e) { console.error('daily', e); }
+  });
 }
-
-function onDaysChange() {
-  currentDays = parseInt(document.getElementById('days-select').value);
+function changeDays(event) {
+  const days = Number(event.target.dataset.days);
+  if (![7, 14, 30].includes(days) || days === currentDays) return;
+  currentDays = days;
+  for (const b of $('days-select').children) b.setAttribute('aria-pressed', String(b === event.target));
+  closeDayDetail();
   loadDaily();
 }
-
-async function showDayDetail(fullDate) {
-  if (!fullDate || !dayDetailChart) return;
-  document.getElementById('modal-date').textContent = fullDate;
-  document.getElementById('day-modal').classList.add('show');
-
-  try {
-    const res = await fetch(`${API}/stats/processes?date=${fullDate}&limit=10`);
-    const json = await res.json();
-    const procs = json.data?.processes || [];
-    dayDetailChart.data.labels = procs.map(p => p.process_name.replace('.exe',''));
-    dayDetailChart.data.datasets[0].data = procs.map(p => p.total_seconds);
-    dayDetailChart.update();
-  } catch(e) { console.error('day detail', e); }
+function showDayDetail(date) {
+  if (!date) return;
+  $('day-detail').hidden = false;
+  set('day-detail-title', date + ' · 应用排行');
+  set('day-apps', '');
+  set('day-detail-status', '正在读取…');
+  return read(
+    '单日明细',
+    '/stats/processes?date=' + date + '&limit=10',
+    (data) => {
+      set('day-detail-status', '');
+      renderRanking('day-apps', data.processes);
+    },
+    () => set('day-detail-status', '当天明细读取失败')
+  );
 }
-
-function closeModal() {
-  document.getElementById('day-modal').classList.remove('show');
+function closeDayDetail() {
+  requests.delete('单日明细');
+  errors.delete('单日明细');
+  $('day-detail').hidden = true;
 }
-document.getElementById('day-modal').addEventListener('click', function(e) {
-  if (e.target === this) closeModal();
-});
-
-async function loadTimeline() {
-  if (!timelineChart) return;
-  try {
-    const res = await fetch(`${API}/stats/timeline?date=${currentTimelineDate}`);
-    const json = await res.json();
-    const timeline = json.data?.timeline || [];
-
-    timelineChart.data.datasets[0].data = timeline.map(t => t.active_seconds);
-    timelineChart.update();
-  } catch(e) { console.error('timeline', e); }
-}
-
-function onTimelineDateChange() {
-  currentTimelineDate = document.getElementById('timeline-date-select').value;
-  loadTimeline();
-  // Populate the dropdown with available dates
-  populateTimelineDates();
-}
-
-async function populateTimelineDates() {
-  if (!timelineChart) return;
-  const sel = document.getElementById('timeline-date-select');
-  if (sel.options.length > 1) return; // Already populated
-  try {
-    const res = await fetch(`${API}/stats/daily?days=30`);
-    const json = await res.json();
-    const daily = json.data?.daily || [];
-    for (const d of daily) {
-      if (d.total_seconds > 0) {
-        const opt = document.createElement('option');
-        opt.value = d.date;
-        opt.textContent = d.date.slice(5); // MM-DD
-        sel.appendChild(opt);
-      }
-    }
-  } catch(e) {}
-}
-
-async function loadCurrentSession() {
-  try {
-    const res = await fetch(`${API}/sessions/current`);
-    const json = await res.json();
-    const d = json.data;
-    const windowField = document.getElementById('session-window-short');
-    const elapsed = document.getElementById('session-elapsed-text');
-    if (!d || !d.collection_live) {
-      windowField.textContent = '未观测';
-      elapsed.textContent = d ? '会话已记录时长 ' + fmtDuration(d.elapsed_seconds) : '';
-      return;
-    }
-    windowField.textContent = d.active_window
-      ? d.active_window.process_name.replace('.exe','')
-      : d.observation === 'idle' ? '空闲' : '无可记录窗口';
-    elapsed.textContent = '会话已运行 ' + fmtDuration(d.elapsed_seconds);
-  } catch(e) { console.error('session', e); }
-}
-
-async function loadRecent() {
-  try {
-    const res = await fetch(`${API}/activity/recent?limit=15`);
-    const json = await res.json();
-    const activities = json.data?.activities || [];
-
-    if (activities.length === 0) {
-      document.getElementById('recent-table').innerHTML = '<div class="empty">暂无活动记录，开始使用电脑后数据会出现在这里。</div>';
-      return;
-    }
-
-    let html = `<table><thead><tr><th>时间</th><th>进程</th><th>窗口标题</th><th>持续</th></tr></thead><tbody>`;
-    for (const a of activities) {
-      const time = fmtTime(a.start_time);
-      const title = (a.window_title || '').length > 40
-        ? (a.window_title || '').slice(0,40) + '...' : (a.window_title || '');
-      const dur = a.inferred_gap ? '未观测' : a.duration_seconds === null
-        ? fmtDuration(a.observed_seconds) + (a.collection_live ? ' · 进行中' : ' · 采集已中断')
-        : fmtDuration(a.duration_seconds);
-      html += '<tr>' +
-        '<td>' + escapeHtml(time) + '</td>' +
-        '<td class="process">' + escapeHtml(a.process_name.replace('.exe','')) + '</td>' +
-        '<td>' + escapeHtml(title) + '</td>' +
-        '<td>' + escapeHtml(dur) + '</td>' +
-        '</tr>';
-    }
-    html += '</tbody></table>';
-    document.getElementById('recent-table').innerHTML = html;
-  } catch(e) { console.error('recent', e); }
-}
-
-async function loadStatus() {
-  try {
-    const res = await fetch(`${API}/status`);
-    const json = await res.json();
-    const d = json.data || {};
-
-    const dot = document.getElementById('status-dot');
-    const txt = document.getElementById('status-text');
-    if (d.tracker_running) {
-      dot.className = 'dot on'; txt.textContent = '运行中';
-    } else {
-      dot.className = 'dot off'; txt.textContent = '追踪已停止';
-    }
-
-    document.getElementById('tracking-mode').textContent =
-      d.current_process ? d.current_process.replace('.exe','') : '等待中...';
-    document.getElementById('tracker-status').textContent =
-      d.is_idle ? '空闲中' : `轮询 ${d.total_polls || 0} 次`;
-  } catch(e) { /* status is optional */ }
-}
-
-// --- Autostart toggle ---
-async function loadAutostart() {
-  try {
-    const res = await fetch(`${API}/autostart`);
-    const json = await res.json();
-    document.getElementById('autostart-toggle').checked = json.data?.enabled || false;
-  } catch(e) { console.error('autostart', e); }
-}
-
-async function toggleAutostart() {
-  const enabled = document.getElementById('autostart-toggle').checked;
-  try {
-    const res = await fetch(`${API}/autostart`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({enabled})
+function loadTimeline() {
+  return read('时段分布', '/stats/timeline?date=' + selectedDate, ({ timeline }) => {
+    const peak = timeline.reduce((best, h) => (h.active_seconds > best.active_seconds ? h : best), {
+      active_seconds: 0,
     });
-    const json = await res.json();
-    // Refresh to show actual state
-    setTimeout(loadAutostart, 500);
-  } catch(e) {
-    console.error('toggle autostart', e);
-    // Revert on error
-    document.getElementById('autostart-toggle').checked = !enabled;
+    $('peak-time').innerHTML = peak.active_seconds
+      ? '活跃高峰 <b>' + hourLabel(peak.hour) + ' – ' + hourLabel(peak.hour + 1) + '</b>'
+      : '当日暂无活跃记录';
+    const rows = timeline.map(
+      (h) =>
+        hourLabel(h.hour) +
+        ' · ' +
+        fmtDuration(h.active_seconds) +
+        (h.top_process ? ' · ' + processLabel(h.top_process) : '')
+    );
+    $('hour-data').innerHTML = rows.map(escapeHtml).join('<br>');
+    $('hour-data').classList.toggle('fallback', !timelineChart);
+    if (!timelineChart) return;
+    timelineChart.data.labels = timeline.map((h) => hourLabel(h.hour));
+    timelineChart.data.datasets[0].data = timeline.map((h) => h.active_seconds);
+    timelineChart.hourApps = timeline.map((h) => (h.top_process ? processLabel(h.top_process) : ''));
+    timelineChart.update();
+  });
+}
+function loadOverview() {
+  return Promise.all([loadSummary(), loadDaily(), loadTimeline(), loadCategories()]);
+}
+
+// ── categories ──
+function sceneColor(index) {
+  return 'hsl(' + Math.round((255 + index * 137.508) % 360) + ' 64% 54%)';
+}
+
+function renderCategoryDetails(category, total, scenes, colors) {
+  $('category-title').textContent = category + ' · 使用场景';
+  $('category-total').textContent = categorySnapshot.date + ' · 分类合计 ' + fmtDuration(total);
+  const sceneRows = scenes.map((scene, index) => {
+    const row = document.createElement('tr');
+    const color = document.createElement('span');
+    color.className = 'category-swatch';
+    color.style.backgroundColor = colors[index];
+    color.setAttribute('aria-hidden', 'true');
+    row.insertCell().append(color, scene.scene);
+    row.insertCell().textContent = scene.process_name;
+    row.insertCell().textContent = fmtDuration(scene.total_seconds);
+    row.insertCell().textContent = ((100 * scene.total_seconds) / total).toFixed(1) + '%';
+    return row;
+  });
+  $('category-scenes').replaceChildren(...sceneRows);
+  const apps = categorySnapshot.applications_by_category?.[category] || [];
+  $('category-apps').replaceChildren(
+    ...apps.map((app) => {
+      const row = document.createElement('tr');
+      row.insertCell().textContent = app.process_name;
+      row.insertCell().textContent = fmtDuration(app.total_seconds);
+      return row;
+    })
+  );
+}
+
+function categoryArcColor(context, color) {
+  return categorySelection?.name === context.chart.data.labels[context.dataIndex] ? 'transparent' : color;
+}
+
+function categorySceneSegments(start, end, scenes) {
+  const total = scenes.reduce((sum, scene) => sum + scene.total_seconds, 0);
+  let cursor = start;
+  return scenes.map((scene, index) => {
+    const next = index === scenes.length - 1 ? end : cursor + ((end - start) * scene.total_seconds) / total;
+    const segment = [cursor, next];
+    cursor = next;
+    return segment;
+  });
+}
+
+function fillCategoryArc(ctx, x, y, inner, outer, start, end, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, outer, start, end);
+  ctx.arc(x, y, inner, end, start, true);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawCategoryScenes(chart) {
+  if (!categorySelection) return;
+  const { name, offset, split } = categorySelection;
+  const index = chart.data.labels.indexOf(name);
+  if (index < 0) return;
+  const { x, y, startAngle, endAngle, innerRadius, outerRadius } = chart.getDatasetMeta(0).data[index];
+  const midpoint = (startAngle + endAngle) / 2;
+  const cx = x + Math.cos(midpoint) * offset;
+  const cy = y + Math.sin(midpoint) * offset;
+  const scenes = categorySnapshot.scenes_by_category[name];
+  const ctx = chart.ctx;
+  ctx.save();
+  fillCategoryArc(
+    ctx,
+    cx,
+    cy,
+    innerRadius,
+    outerRadius,
+    startAngle,
+    endAngle,
+    categoryColors[index % categoryColors.length]
+  );
+  const reveal = startAngle + (endAngle - startAngle) * split;
+  const background = getComputedStyle(chart.canvas).getPropertyValue('--card-bg').trim();
+  for (const [i, [start, end]] of categorySceneSegments(startAngle, endAngle, scenes).entries()) {
+    if (start >= reveal) break;
+    fillCategoryArc(ctx, cx, cy, innerRadius, outerRadius, start, Math.min(end, reveal), sceneColor(i));
+    if (i > 0) {
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(start) * innerRadius, cy + Math.sin(start) * innerRadius);
+      ctx.lineTo(cx + Math.cos(start) * outerRadius, cy + Math.sin(start) * outerRadius);
+      ctx.strokeStyle = background;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function updateCategoryLegend() {
+  const buttons = $('category-legend').querySelectorAll('button');
+  buttons.forEach((button) =>
+    button.setAttribute('aria-expanded', String(button.dataset.category === categorySelection?.name))
+  );
+}
+
+function closeCategoryDetails() {
+  if (categorySelection?.frame) cancelAnimationFrame(categorySelection.frame);
+  categorySelection = undefined;
+  $('category-details').hidden = true;
+  updateCategoryLegend();
+  categoryChart?.update('none');
+}
+
+function openCategoryDetails(category) {
+  if (categorySelection?.name === category) {
+    closeCategoryDetails();
+    return;
+  }
+  const total = categorySnapshot.categories[category];
+  const scenes = categorySnapshot.scenes_by_category?.[category];
+  if (!total || !scenes?.length) return;
+  if (categorySelection?.frame) cancelAnimationFrame(categorySelection.frame);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const selection = {
+    name: category,
+    offset: reducedMotion ? 8 : 0,
+    split: reducedMotion ? 1 : 0,
+    frame: undefined,
+  };
+  categorySelection = selection;
+  renderCategoryDetails(
+    category,
+    total,
+    scenes,
+    scenes.map((_, index) => sceneColor(index))
+  );
+  $('category-details').hidden = false;
+  updateCategoryLegend();
+  categoryChart?.update('none');
+  if (reducedMotion || !categoryChart) return;
+
+  const started = performance.now();
+  const ease = (progress) => 1 - (1 - Math.max(0, Math.min(1, progress))) ** 3;
+  const tick = (timestamp) => {
+    const elapsed = timestamp - started;
+    selection.offset = 8 * ease(elapsed / 230);
+    selection.split = ease((elapsed - 230) / 430);
+    categoryChart.draw();
+    selection.frame = elapsed < 660 ? requestAnimationFrame(tick) : undefined;
+  };
+  selection.frame = requestAnimationFrame(tick);
+}
+
+const categoryColors = palette;
+let categorySnapshot, categorySelection;
+let allCategories = false;
+
+function initCategoryChart() {
+  categoryChart = new Chart($('chart-categories'), {
+    type: 'doughnut',
+    data: {
+      labels: [],
+      datasets: [
+        {
+          data: [],
+          cutout: '70%',
+          borderRadius: 3,
+          borderWidth: 2,
+          backgroundColor: (ctx) =>
+            categoryArcColor(ctx, categoryColors[ctx.dataIndex % categoryColors.length]),
+          borderColor: (ctx) => categoryArcColor(ctx, css('card-bg')),
+        },
+      ],
+    },
+    options: {
+      layout: { padding: 10 },
+      onClick: (_, items, chart) => {
+        if (items.length) openCategoryDetails(chart.data.labels[items[0].index]);
+      },
+      plugins: {
+        tooltip: { callbacks: { title: () => '', label: (ctx) => ctx.label + '  ' + fmtDuration(ctx.raw) } },
+      },
+    },
+    plugins: [{ id: 'inlineCategoryScenes', afterDatasetsDraw: drawCategoryScenes }],
+  });
+}
+function toggleCategories() {
+  allCategories = !allCategories;
+  renderCategoryLegend();
+}
+function renderCategoryLegend() {
+  const categories = categorySnapshot.categories;
+  const labels = Object.keys(categories);
+  const sum = Object.values(categories).reduce((a, b) => a + b, 0);
+  const toggle = $('expand-categories');
+  toggle.hidden = labels.length <= 5;
+  toggle.textContent = allCategories ? '收起' : '全部分类';
+  toggle.setAttribute('aria-expanded', String(allCategories));
+  $('category-count').innerHTML = `<b>${labels.length}</b>个分类`;
+  const list = $('category-legend');
+  if (!sum) {
+    set('category-legend', '暂无分类记录');
+    return;
+  }
+  const focus = list.contains(document.activeElement) ? document.activeElement.dataset.category : null;
+  const buttons = labels.map((name, i) => {
+    const b = document.createElement('button');
+    b.dataset.category = name;
+    b.hidden = i >= 5 && !allCategories && name !== categorySelection?.name;
+    b.setAttribute('aria-controls', 'category-details');
+    b.title = name + ' · ' + fmtDuration(categories[name]);
+    b.disabled = !categorySnapshot.scenes_by_category?.[name]?.length;
+    b.innerHTML = `<span class="category-swatch" style="background:${palette[i % palette.length]}"></span>${escapeHtml(name)}
+      <span class="percent">${((100 * categories[name]) / sum).toFixed(1)}%</span>`;
+    b.addEventListener('click', () => openCategoryDetails(name));
+    return b;
+  });
+  list.replaceChildren(...buttons);
+  updateCategoryLegend();
+  buttons.find((b) => b.dataset.category === focus)?.focus({ preventScroll: true });
+}
+function loadCategories() {
+  return read('分类占比', '/stats/categories?date=' + selectedDate, (data) => {
+    categorySnapshot = data;
+    if (categoryChart) {
+      categoryChart.data.labels = Object.keys(data.categories);
+      categoryChart.data.datasets[0].data = Object.values(data.categories);
+    }
+    if (categorySelection) {
+      const name = categorySelection.name;
+      const scenes = data.scenes_by_category?.[name];
+      if (scenes?.length)
+        renderCategoryDetails(
+          name,
+          data.categories[name],
+          scenes,
+          scenes.map((_, i) => sceneColor(i))
+        );
+      else closeCategoryDetails();
+    }
+    renderCategoryLegend();
+    categoryChart?.update('none');
+  });
+}
+
+// ── activity ──
+function renderRanking(id, rows, site = false) {
+  const full = id === 'app-list' || id === 'site-list';
+  const target = $(id);
+  if (!rows.length) {
+    target.innerHTML =
+      '<div class="empty">' + (site ? '所选范围暂无站点记录' : '所选范围暂无应用记录') + '</div>';
+    return;
+  }
+  target.innerHTML = rows
+    .map((row, i) => {
+      const raw = site ? row.name : row.process_name;
+      const name = site ? raw : processLabel(raw);
+      const share = Math.min(100, Math.max(0, Number(row.percentage) || 0));
+      const amount = site ? row.visits + ' 条站点记录' : row.window_count + ' 条窗口记录';
+      return `<div class="rank" title="${escapeHtml(raw)} · ${fmtDuration(row.total_seconds)}">
+      ${appIcon(raw, site)}
+      <div class="rank-info">
+        <div class="rank-line"><span class="app-name">${escapeHtml(name)}</span><span class="duration">${brief(row.total_seconds)}</span></div>
+        <div class="track"><b style="width:${share}%;--bar:${palette[i % palette.length]}"></b></div>
+        ${full ? '<small>' + escapeHtml(amount) + '</small>' : ''}
+      </div>
+      <span class="percent">${share.toFixed(1)}%</span>
+    </div>`;
+    })
+    .join('');
+}
+function selectRanking(type) {
+  $('rank-panels').dataset.list = type;
+  for (const button of $('rank-switch').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.list === type));
   }
 }
+function loadRanking(type) {
+  const site = type === 'site';
+  const range = $(type + '-range').value;
+  const { from, to } = rangeDates(range);
+  const path = site ? 'sites' : 'processes';
+  const period =
+    (range === 'all' ? '截至 ' + to : range === '1' ? to : from + ' 至 ' + to) + ' · 最多显示 50 项';
+  if ($(type + '-period').textContent !== period) set(type + '-list', '正在读取…');
+  set(type + '-period', period);
+  return read(
+    site ? '访问站点' : '应用排行',
+    `/stats/${path}?date_from=${from}&date_to=${to}&limit=50`,
+    (data) => renderRanking(type + '-list', data[path], site),
+    () => set(type + '-list', '读取失败')
+  );
+}
 
-async function loadBrowserIntegration() {
-  try { const r = await fetch(API + '/browser-integration'); const j = await r.json(); document.getElementById('browser-toggle').checked = j.data?.enabled || false; } catch(e) {}
+let recent = [];
+let privateTitles = preference('hide-titles', 'no') === 'yes';
+function togglePrivacy() {
+  privateTitles = !privateTitles;
+  remember('hide-titles', privateTitles ? 'yes' : 'no');
+  if (privateTitles) $('search').value = '';
+  renderRecent();
 }
-async function toggleBrowser() {
-  const enabled = document.getElementById('browser-toggle').checked;
-  try {
-    await fetch(API + '/browser-integration', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({enabled}) });
-    setTimeout(loadBrowserIntegration, 500);
-  } catch(e) { document.getElementById('browser-toggle').checked = !enabled; }
+function loadRecent() {
+  return read('活动记录', '/activity/recent?limit=' + $('limit').value, (data) => {
+    recent = data.activities;
+    renderRecent();
+  });
 }
-async function doBackup() {
-  const btn = event.target;
-  btn.textContent = '...';
-  btn.disabled = true;
-  try {
-    const res = await fetch(`${API}/backup`, { method: 'POST' });
-    const json = await res.json();
-    btn.textContent = json.data?.error ? 'Failed' : 'OK';
-  } catch(e) {
-    btn.textContent = 'Error';
+function activityDuration(a) {
+  if (a.inferred_gap) return '未观测';
+  if (a.duration_seconds !== null) return brief(a.duration_seconds);
+  return (
+    brief(a.observed_seconds) +
+    (a.collection_live ? '<small class="ongoing">进行中</small>' : '<small>采集已中断</small>')
+  );
+}
+function renderRecent() {
+  const query = $('search').value.trim().toLowerCase();
+  $('search').placeholder = privateTitles ? '搜索应用' : '搜索应用或窗口标题';
+  $('privacy').setAttribute('aria-pressed', String(privateTitles));
+  $('privacy').innerHTML =
+    '<i data-icon>' +
+    icon(privateTitles ? 'eye' : 'eyeOff') +
+    '</i>' +
+    (privateTitles ? '显示标题' : '隐藏标题');
+  const result = recent.filter((a) =>
+    [a.process_name, processLabel(a.process_name), privateTitles ? '' : a.window_title].some((field) =>
+      field?.toLowerCase().includes(query)
+    )
+  );
+  set('result-count', `显示 ${result.length} / ${recent.length} 条记录`);
+  const target = $('recent-table');
+  if (!result.length) {
+    target.innerHTML = '<div class="empty">' + (query ? '没有匹配的活动' : '暂无活动记录') + '</div>';
+    return;
   }
-  setTimeout(() => { btn.textContent = 'backup'; btn.disabled = false; }, 2000);
+  target.innerHTML = `<table class="activity-table"><thead><tr>
+    <th>开始时间</th><th>应用</th><th>窗口标题</th><th>持续时间</th></tr></thead>
+    <tbody>${result
+      .map((a) => {
+        const [day, time] = a.start_time.split(/[ T]/);
+        return `<tr>
+        <td>${escapeHtml(time)}<small>${escapeHtml(day)}</small></td>
+        <td title="${escapeHtml(a.process_name)}"><span class="process">${appIcon(a.process_name)}<span class="process-label">${escapeHtml(processLabel(a.process_name))}</span></span></td>
+        <td class="title">${privateTitles ? '••••••' : escapeHtml(a.window_title || '—')}</td>
+        <td>${activityDuration(a)}</td></tr>`;
+      })
+      .join('')}</tbody></table>`;
 }
 
-async function loadCategories() {
-  if (!categoryChart) return;
-  try {
-    const res = await fetch(`${API}/stats/categories?date=today`);
-    const json = await res.json();
-    const cats = json.data?.categories || {};
-    const labels = Object.keys(cats);
-    const data = Object.values(cats);
-    categoryChart.data.labels = labels;
-    categoryChart.data.datasets[0].data = data;
-    categoryChart.update();
-  } catch(e) { console.error('categories', e); }
-}
-
-async function loadSites() {
-  if (!sitesChart) return;
-  try {
-    const { from, to } = rangeDates(currentSitesRange);
-    const res = await fetch(`${API}/stats/sites?date_from=${from}&date_to=${to}&limit=8`);
-    const json = await res.json();
-    const sites = json.data?.sites || [];
-    sitesChart.data.labels = sites.map(s => s.name);
-    sitesChart.data.datasets[0].data = sites.map(s => s.total_seconds);
-    sitesChart.update();
-  } catch(e) { console.error('sites', e); }
-}
-
-function onSitesRangeChange() {
-  currentSitesRange = document.getElementById('sites-range-select').value;
-  loadSites();
-}
-
+// ── reports ──
 function renderReport(markdown) {
   const safe = escapeHtml(markdown || '');
   return safe
@@ -648,14 +1654,16 @@ let generatingReport = false;
 
 function selectedReport() {
   return {
-    range: document.getElementById('ai-report-range').value,
-    detail: document.getElementById('ai-report-detail').value,
-    model: document.getElementById('ai-report-model').value
+    range: $('ai-report-range').value,
+    detail: $('ai-report-detail').value,
+    model: $('ai-report-model').value,
   };
 }
 
 function changeReportModel() {
-  try { localStorage.setItem(modelPreferenceKey, selectedReport().model); } catch {}
+  try {
+    localStorage.setItem(modelPreferenceKey, selectedReport().model);
+  } catch {}
   loadAiReport();
 }
 
@@ -669,63 +1677,79 @@ async function aiRequest(path, options) {
 }
 
 function showReport(report) {
-  const content = document.getElementById('ai-report-content');
-  const meta = document.getElementById('ai-report-meta');
+  const content = $('ai-report-content');
+  const meta = $('ai-report-meta');
+  content.classList.toggle('plain', !report);
   if (report) {
     content.innerHTML = renderReport(report.report_markdown);
-    meta.textContent = ' · ' + report.model + ' · ' + report.generated_at
-      + (report.payload_version === 1 ? ' · 历史报告' : '');
+    meta.textContent =
+      report.model + ' · ' + report.generated_at + (report.payload_version === 1 ? ' · 历史报告' : '');
     showChatArea(report.id, report.payload_version === 1);
   } else {
-    content.textContent = '所选范围和模型暂无报告。';
+    content.innerHTML =
+      '<i data-icon>' +
+      icon('stars') +
+      '</i><b>暂无匹配的报告</b>' +
+      (aiAvailable
+        ? '可以先查看将发送的数据，再生成这份报告。'
+        : '更换统计范围或模型，查看本地已保存的报告。');
     meta.textContent = '';
     hideChatArea();
   }
 }
 
 function updateGenerateButton() {
-  const button = document.getElementById('ai-generate');
+  const button = $('ai-generate');
   button.disabled = generatingReport || !aiAvailable;
   button.textContent = generatingReport ? '生成中…' : '生成报告';
 }
 
 async function loadAiReport() {
   const revision = ++reportSelection;
-  const modelSelect = document.getElementById('ai-report-model');
-  const statusLabel = document.getElementById('ai-report-status');
+  const modelSelect = $('ai-report-model');
+  const statusLabel = $('ai-report-status');
+  statusLabel.textContent = '';
+  $('ai-preview-button').disabled = true;
+  $('ai-report-content').classList.add('plain');
   aiAvailable = false;
   updateGenerateButton();
   hideChatArea();
-  document.getElementById('ai-report-meta').textContent = '';
-  document.getElementById('ai-report-content').textContent = '正在读取报告…';
-  document.getElementById('ai-preview').style.display = 'none';
+  $('ai-report-meta').textContent = '';
+  $('ai-report-content').textContent = '正在读取报告…';
+  $('ai-preview').style.display = 'none';
   try {
-    const {data: status} = await aiRequest('/status');
+    const { data: status } = await aiRequest('/status');
     if (revision !== reportSelection) return;
     let preferred = modelSelect.value;
     if (!preferred) {
-      try { preferred = localStorage.getItem(modelPreferenceKey); } catch {}
+      try {
+        preferred = localStorage.getItem(modelPreferenceKey);
+      } catch {}
     }
     const archived = status.archived_models || [];
-    const selectable = status.models.map(model => new Option(model.label, model.id));
-    const historical = archived.map(id => new Option(id + '（历史）', id));
+    const selectable = status.models.map((model) => new Option(model.label, model.id));
+    const historical = archived.map((id) => new Option(id + '（历史）', id));
     modelSelect.replaceChildren(...selectable, ...historical);
-    modelSelect.value = Array.from(modelSelect.options).some(option => option.value === preferred)
-      ? preferred : status.default_model;
+    modelSelect.value = Array.from(modelSelect.options).some((option) => option.value === preferred)
+      ? preferred
+      : status.default_model;
     modelSelect.disabled = false;
-    document.getElementById('ai-preview-button').disabled = archived.includes(modelSelect.value);
-    document.getElementById('ai-disclosure').textContent =
+    $('ai-preview-button').disabled = archived.includes(modelSelect.value);
+    $('ai-disclosure').textContent =
       '生成报告会向 ' + status.endpoint + ' 发送汇总数据和清洗后的主要标题。标题可能包含项目名或文档名。';
-    const {data: report} = await aiRequest('?' + new URLSearchParams(selectedReport()));
+    const { data: report } = await aiRequest('?' + new URLSearchParams(selectedReport()));
     if (revision !== reportSelection) return;
     aiAvailable = status.available && !archived.includes(modelSelect.value);
     statusLabel.textContent = archived.includes(modelSelect.value)
-      ? '历史模型仅供查看' : status.available ? '' : '未配置 DEEPSEEK_API_KEY';
+      ? '历史模型仅供查看'
+      : status.available
+        ? ''
+        : '未配置 DEEPSEEK_API_KEY';
     showReport(report);
   } catch (error) {
     if (revision === reportSelection) {
       statusLabel.textContent = error.message;
-      document.getElementById('ai-report-content').textContent = '报告读取失败。';
+      $('ai-report-content').textContent = '报告读取失败。';
     }
   } finally {
     updateGenerateButton();
@@ -734,18 +1758,23 @@ async function loadAiReport() {
 
 async function previewAiReport() {
   const revision = reportSelection;
-  const {range, model} = selectedReport();
-  if (!model || document.getElementById('ai-preview-button').disabled) return;
-  const details = document.getElementById('ai-preview');
-  const output = document.getElementById('ai-preview-content');
+  const { range, model } = selectedReport();
+  if (!model || $('ai-preview-button').disabled) return;
+  const details = $('ai-preview');
+  const output = $('ai-preview-content');
   details.style.display = 'block';
   details.open = true;
   output.textContent = '正在准备预览…';
   try {
-    const preview = await aiRequest('/preview?' + new URLSearchParams({range, model}));
+    const preview = await aiRequest('/preview?' + new URLSearchParams({ range, model }));
     if (revision !== reportSelection) return;
-    output.textContent = '接口 ' + preview.endpoint + ' · 模型 ' + preview.model
-      + '\n\n' + JSON.stringify(preview.data, null, 2);
+    output.textContent =
+      '接口 ' +
+      preview.endpoint +
+      ' · 模型 ' +
+      preview.model +
+      '\n\n' +
+      JSON.stringify(preview.data, null, 2);
   } catch (error) {
     if (revision === reportSelection) output.textContent = error.message;
   }
@@ -754,14 +1783,15 @@ async function previewAiReport() {
 async function generateAiReport() {
   if (!aiAvailable || generatingReport) return;
   const revision = reportSelection;
-  const status = document.getElementById('ai-report-status');
+  const status = $('ai-report-status');
   generatingReport = true;
   updateGenerateButton();
   status.textContent = '正在生成报告…';
   try {
-    const {data: report} = await aiRequest('/generate', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(selectedReport())
+    const { data: report } = await aiRequest('/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(selectedReport()),
     });
     if (revision !== reportSelection) return;
     showReport(report);
@@ -779,62 +1809,68 @@ let _chatReportId = null;
 let chatRevision = 0;
 
 function showChatArea(reportId, historical) {
+  setChatClearConfirmation(false);
   chatRevision += 1;
   _chatReportId = reportId;
-  const area = document.getElementById('ai-chat-area');
+  const area = $('ai-chat-area');
   area.style.display = 'block';
-  document.getElementById('chat-messages').innerHTML = '';
-  document.getElementById('chat-input').value = '';
-  document.getElementById('chat-status').textContent = '';
-  document.getElementById('chat-input').disabled = historical;
-  document.getElementById('chat-send-btn').disabled = historical;
+  $('chat-messages').innerHTML = '';
+  $('chat-input').value = '';
+  $('chat-status').textContent = '';
+  $('chat-input').disabled = historical || !aiAvailable;
+  $('chat-send-btn').disabled = historical || !aiAvailable;
+  $('chat-clear').disabled = false;
   if (historical) {
-    document.getElementById('chat-status').textContent = '历史报告未记录生成接口。生成新报告后可以追问。';
+    $('chat-status').textContent = '历史报告未记录生成接口。生成新报告后可以追问。';
   }
   loadChatHistory();
 }
 
 function hideChatArea() {
+  setChatClearConfirmation(false);
   chatRevision += 1;
   _chatReportId = null;
-  document.getElementById('ai-chat-area').style.display = 'none';
-  document.getElementById('chat-messages').innerHTML = '';
+  $('ai-chat-area').style.display = 'none';
+  $('chat-messages').innerHTML = '';
 }
 
 async function loadChatHistory() {
   if (!_chatReportId) return;
-  const container = document.getElementById('chat-messages');
+  const container = $('chat-messages');
   const revision = chatRevision;
   try {
     const res = await fetch(`${API}/ai-report/${_chatReportId}/chat`);
     const json = await res.json();
     if (revision !== chatRevision) return;
+    if (!res.ok) throw new Error('读取失败');
     const messages = json.data?.messages || [];
     if (messages.length === 0) {
       container.innerHTML = '<div class="chat-empty">报告已生成，你可以继续向 AI 追问细节。</div>';
       return;
     }
-    container.innerHTML = messages.map(m => {
-      const role = m.role === 'user' ? 'user' : 'assistant';
-      return `<div class="chat-msg ${role}">${escapeHtml(m.content)}</div>`;
-    }).join('');
+    container.innerHTML = messages
+      .map((m) => {
+        const role = m.role === 'user' ? 'user' : 'assistant';
+        return `<div class="chat-msg ${role}">${escapeHtml(m.content)}</div>`;
+      })
+      .join('');
     container.scrollTop = container.scrollHeight;
-  } catch(e) {
+  } catch (e) {
     if (revision === chatRevision) container.innerHTML = '<div class="chat-empty">加载对话历史失败。</div>';
   }
 }
 
 async function sendChatMessage() {
   if (!_chatReportId) return;
-  const input = document.getElementById('chat-input');
+  const input = $('chat-input');
   const message = input.value.trim();
   if (!message) return;
 
-  const button = document.getElementById('chat-send-btn');
+  const button = $('chat-send-btn');
   if (button.disabled) return;
   const revision = chatRevision;
-  const status = document.getElementById('chat-status');
-  const container = document.getElementById('chat-messages');
+  const status = $('chat-status');
+  const container = $('chat-messages');
 
   if (container.querySelector('.chat-empty')) container.innerHTML = '';
   const userDiv = document.createElement('div');
@@ -845,12 +1881,16 @@ async function sendChatMessage() {
 
   input.value = '';
   button.disabled = true;
+  input.disabled = true;
+  $('chat-clear').disabled = true;
+  setChatClearConfirmation(false);
   status.textContent = 'AI 思考中...';
 
   try {
     const res = await fetch(`${API}/ai-report/${_chatReportId}/chat`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({message})
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.detail || '发送失败');
@@ -862,7 +1902,7 @@ async function sendChatMessage() {
     container.appendChild(replyDiv);
     container.scrollTop = container.scrollHeight;
     status.textContent = '';
-  } catch(e) {
+  } catch (e) {
     if (revision === chatRevision) {
       userDiv.remove();
       input.value = message;
@@ -871,58 +1911,418 @@ async function sendChatMessage() {
   } finally {
     if (revision === chatRevision) {
       button.disabled = false;
+      input.disabled = false;
+      $('chat-clear').disabled = false;
       input.focus();
     }
   }
 }
 
+function setChatClearConfirmation(open) {
+  $('chat-clear-confirm').hidden = !open;
+}
+
 async function clearChatHistory() {
-  if (!_chatReportId) return;
-  if (!confirm('确定要清空当前报告的所有对话记录吗？')) return;
+  if (!_chatReportId || $('chat-clear-confirm').hidden) return;
   const revision = chatRevision;
-  const button = document.getElementById('chat-send-btn');
-  if (button.disabled) return;
+  const button = $('chat-send-btn');
+  if ($('chat-clear').disabled) return;
+  const wasDisabled = button.disabled;
+  $('chat-clear').disabled = true;
   button.disabled = true;
+  setChatClearConfirmation(false);
   try {
-    await aiRequest('/' + _chatReportId + '/chat', {method: 'DELETE'});
+    await aiRequest('/' + _chatReportId + '/chat', { method: 'DELETE' });
     if (revision !== chatRevision) return;
-    document.getElementById('chat-messages').innerHTML = '<div class="chat-empty">对话已清空。</div>';
-    document.getElementById('chat-status').textContent = '';
+    $('chat-messages').innerHTML = '<div class="chat-empty">对话已清空。</div>';
+    $('chat-status').textContent = '';
   } catch (error) {
-    if (revision === chatRevision) document.getElementById('chat-status').textContent = error.message;
+    if (revision === chatRevision) $('chat-status').textContent = error.message;
   } finally {
-    if (revision === chatRevision) button.disabled = false;
+    if (revision === chatRevision) {
+      button.disabled = wasDisabled;
+      $('chat-clear').disabled = false;
+    }
   }
 }
 
-// ---- Initialize ----
+function bindReports() {
+  on('ai-report-range', 'change', loadAiReport);
+  on('ai-report-detail', 'change', loadAiReport);
+  on('ai-report-model', 'change', changeReportModel);
+  on('ai-preview-button', 'click', previewAiReport);
+  on('ai-generate', 'click', generateAiReport);
+  on('chat-send-btn', 'click', sendChatMessage);
+  on('chat-input', 'keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendChatMessage();
+    }
+  });
+  on('chat-clear', 'click', () => setChatClearConfirmation(true));
+  on('confirm-clear', 'click', clearChatHistory);
+  on('cancel-clear', 'click', () => setChatClearConfirmation(false));
+}
+
+// ── app ──
+const API = '/api/v1';
+const $ = (id) => document.getElementById(id);
+const on = (id, event, handler) => $(id).addEventListener(event, handler);
+const set = (id, value) => {
+  $(id).textContent = value;
+};
+const views = ['overview', 'apps', 'activity', 'report', 'settings'];
+let page = 'overview';
+let selectedDate = 'today';
+let lastDay = localDateStr(new Date());
+const requests = new Map();
+const errors = new Map();
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  );
+}
+function fmtDuration(seconds) {
+  const n = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  return Math.floor(n / 3600) + '小时' + (Math.floor(n / 60) % 60) + '分钟' + (n % 60) + '秒';
+}
+function brief(seconds) {
+  const n = Math.max(0, Math.floor(seconds || 0));
+  return (
+    (n >= 3600 ? Math.floor(n / 3600) + '小时' : '') +
+    (n >= 60 ? (Math.floor(n / 60) % 60) + '分' : '') +
+    (n % 60) +
+    '秒'
+  );
+}
+function localDateStr(d) {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+function dayAt(date, delta) {
+  const d = new Date(date + 'T12:00:00');
+  d.setDate(d.getDate() + delta);
+  return localDateStr(d);
+}
+const endDate = () => (selectedDate === 'today' ? localDateStr(new Date()) : selectedDate);
+function rangeDates(range) {
+  const to = endDate();
+  return { from: range === 'all' ? '2000-01-01' : dayAt(to, 1 - Number(range)), to };
+}
+function preference(key, fallback) {
+  try {
+    return localStorage.getItem('pc-time-tracker.' + key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+function remember(key, value) {
+  try {
+    localStorage.setItem('pc-time-tracker.' + key, value);
+  } catch {}
+}
+async function apiData(path, options) {
+  const response = await fetch(API + path, options);
+  const json = await response.json();
+  if (!response.ok || json.data?.error) throw new Error(json.data?.error || json.detail || '请求失败');
+  return json.data;
+}
+function showErrors() {
+  $('notice').hidden = !errors.size;
+  set('notice', errors.size ? [...errors.keys()].join('、') + '读取失败，请刷新重试。' : '');
+}
+// A late response must never overwrite a newer date, range or route.
+async function read(key, path, render, fail) {
+  const id = Symbol(key);
+  requests.set(key, id);
+  try {
+    const data = await apiData(path);
+    if (requests.get(key) !== id) return;
+    render(data);
+    errors.delete(key);
+  } catch (error) {
+    if (requests.get(key) !== id) return;
+    errors.set(key, true);
+    fail?.();
+    console.error(key, error);
+  } finally {
+    if (requests.get(key) === id) {
+      requests.delete(key);
+      showErrors();
+    }
+  }
+}
+function applyTheme(mode) {
+  const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('appearance').value = mode;
+  $('theme').innerHTML = '<i data-icon>' + icon(dark ? 'sun' : 'moon') + '</i>';
+  $('theme').title = dark ? '切换为浅色' : '切换为深色';
+  if (page === 'overview') paintLandscape();
+  updateChartTheme();
+}
+function chooseTheme(mode) {
+  remember('theme', mode);
+  applyTheme(mode);
+}
+
+function updateDate() {
+  const today = localDateStr(new Date());
+  const date = endDate();
+  const d = new Date(date + 'T12:00:00');
+  set(
+    'date-text',
+    d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }) +
+      '  周' +
+      '日一二三四五六'[d.getDay()]
+  );
+  $('date-select').value = date;
+  $('date-select').max = today;
+  $('date-select').min = '2000-01-01';
+  $('prev-date').disabled = date <= $('date-select').min;
+  $('next-date').disabled = date >= today;
+  $('reset-date').hidden = date === today || !['overview', 'apps'].includes(page);
+  set('active-label', date === today ? '今日活跃时长' : '当日活跃时长');
+}
+function chooseDate(value) {
+  const today = localDateStr(new Date());
+  if (!value || value < '2000-01-01' || value > today) return updateDate();
+  selectedDate = value === today ? 'today' : value;
+  updateDate();
+  closeDayDetail();
+  closeCategoryDetails();
+  resetOverview();
+  refreshPage();
+}
+function updateClock() {
+  const now = new Date();
+  set('clock', now.toLocaleTimeString('zh-CN', { hour12: false }));
+  const today = localDateStr(now);
+  if (lastDay !== today) {
+    lastDay = today;
+    chooseDate(endDate());
+  }
+}
+
+function loadLive() {
+  return Promise.all([
+    read(
+      '服务状态',
+      '/status',
+      (data) => {
+        $('status-dot').className = 'dot ' + (data.tracker_running ? 'on' : 'off');
+        set('status-text', data.tracker_running ? '追踪中' : '追踪已停止');
+        set('tracker-health', $('status-text').textContent + ' · v' + data.app_version);
+        set('version', 'v' + data.app_version);
+        set('last-poll', data.last_poll_time || '暂无记录');
+        set('poll-interval', data.poll_interval + ' 秒');
+        set('poll-count', (data.total_polls || 0).toLocaleString() + ' 次');
+        set('db-size', (data.database_size_bytes / 1048576).toFixed(1) + ' MB');
+      },
+      () => {
+        $('status-dot').className = 'dot off';
+        set('status-text', '连接中断');
+        set('tracker-health', '连接中断');
+      }
+    ),
+    read(
+      '当前会话',
+      '/sessions/current',
+      (data) => {
+        const label = !data?.collection_live
+          ? '未观测'
+          : data.active_window
+            ? processLabel(data.active_window.process_name)
+            : data.observation === 'idle'
+              ? '空闲'
+              : '无可记录窗口';
+        const elapsed = data
+          ? (data.collection_live ? '已运行 ' : '已记录 ') + brief(data.elapsed_seconds)
+          : '暂无会话';
+        set('session-window-short', label);
+        $('session-window-short').title = label;
+        set('session-elapsed-text', elapsed.replace('小时', '时'));
+        set('session-info', label + ' · ' + elapsed);
+      },
+      () => {
+        set('session-window-short', '未观测');
+        set('session-elapsed-text', '');
+        set('session-info', '未观测');
+      }
+    ),
+  ]);
+}
+const switches = { 'browser-toggle': '/browser-integration', 'autostart-toggle': '/autostart' };
+const changing = new Set();
+function loadSettings() {
+  const config = read('采集设置', '/config', (data) => {
+    set('tracking-mode', data.tracker.tracking_mode === 'foreground' ? '前台窗口' : '交互模式');
+    set('idle-threshold', brief(data.tracker.idle_threshold_seconds));
+  });
+  return Promise.all([
+    config,
+    ...Object.entries(switches).map(([id, path]) => {
+      if (changing.has(id)) return;
+      $(id).disabled = true;
+      return read(id === 'browser-toggle' ? '浏览器同步' : '开机自启', path, (data) => {
+        $(id).checked = data.enabled;
+        $(id).disabled = false;
+      });
+    }),
+  ]);
+}
+async function toggleSetting(id) {
+  const input = $(id),
+    enabled = input.checked;
+  input.disabled = true;
+  changing.add(id);
+  set('setting-status', '保存中…');
+  try {
+    const result = await apiData(switches[id], {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    input.checked = result.enabled;
+    set('setting-status', result.message || '设置已保存');
+  } catch {
+    input.checked = !enabled;
+    set('setting-status', '设置保存失败，请刷新核对当前状态。');
+  } finally {
+    changing.delete(id);
+    input.disabled = false;
+  }
+}
+async function doBackup() {
+  $('backup').disabled = true;
+  set('setting-status', '正在备份…');
+  try {
+    const result = await apiData('/backup', { method: 'POST' });
+    set('setting-status', '已备份至 ' + result.path);
+  } catch {
+    set('setting-status', '备份失败，请检查本地数据库和存储空间。');
+  } finally {
+    $('backup').disabled = false;
+  }
+}
+function refreshPage() {
+  switch (page) {
+    case 'overview':
+      return loadOverview();
+    case 'apps':
+      return Promise.all([loadRanking('app'), loadRanking('site')]);
+    case 'activity':
+      return loadRecent();
+    case 'settings':
+      return loadSettings();
+    case 'report':
+      return loadAiReport();
+  }
+}
+function navigate() {
+  const hash = location.hash.slice(1);
+  if (page === 'overview') closeDayDetail();
+  page = views.includes(hash) ? hash : 'overview';
+  for (const name of views) $(name).hidden = name !== page;
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.hash === '#' + page) {
+      link.setAttribute('aria-current', 'page');
+      set('page-title', link.textContent);
+      document.title = link.textContent + ' · 时迹 | PC Time Tracker';
+    } else link.removeAttribute('aria-current');
+  }
+  $('date-control').hidden = !['overview', 'apps'].includes(page);
+  $('chart-unavailable').hidden =
+    page !== 'overview' || Boolean(weeklyChart && timelineChart && categoryChart);
+  updateDate();
+  if (page === 'overview') paintLandscape();
+  window.scrollTo(0, 0);
+  requests.clear();
+  errors.clear();
+  showErrors();
+  loadLive();
+  if (page !== 'report' || !reportSelection) refreshPage();
+}
+
 function init() {
+  document.querySelectorAll('[data-icon]').forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon);
+  });
+  applyTheme(preference('theme', 'auto'));
   try {
     initCharts();
   } catch (error) {
-    document.getElementById('chart-unavailable').hidden = false;
     console.error('charts', error);
   }
-  loadSummary();
-  loadPie();
-  loadDaily();
-  loadTimeline();
-  loadCurrentSession();
-  populateTimelineDates();
-  loadRecent();
-  loadStatus();
-  loadAutostart();
-  loadBrowserIntegration();
-  loadCategories();
-  loadSites();
-  loadAiReport();
-
-  // Live updates
-  setInterval(() => { updateClock(); loadCurrentSession(); loadStatus(); }, 5000);
-  setInterval(() => { loadSummary(); loadPie(); loadDaily(); loadTimeline(); loadRecent(); loadCategories(); loadSites(); }, 60000);
+  new ResizeObserver(paintLandscape).observe($('landscape'));
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => {
+    if ($('appearance').value === 'auto') applyTheme('auto');
+  });
+  on('theme', 'click', () =>
+    chooseTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
+  );
+  on('appearance', 'change', (e) => chooseTheme(e.target.value));
+  on('prev-date', 'click', () => chooseDate(dayAt(endDate(), -1)));
+  on('next-date', 'click', () => chooseDate(dayAt(endDate(), 1)));
+  on('date-select', 'change', (e) => chooseDate(e.target.value));
+  on('reset-date', 'click', () => chooseDate(localDateStr(new Date())));
+  on('refresh', 'click', async () => {
+    const button = $('refresh');
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      await Promise.all([refreshPage(), loadLive()]);
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  });
+  on('days-select', 'click', changeDays);
+  on('close-day', 'click', closeDayDetail);
+  on('close-category', 'click', closeCategoryDetails);
+  on('expand-categories', 'click', toggleCategories);
+  on('all-apps', 'click', () => {
+    $('app-range').value = '1';
+    selectRanking('app');
+  });
+  on('rank-switch', 'click', (event) => {
+    if (event.target.dataset.list) selectRanking(event.target.dataset.list);
+  });
+  for (const type of ['app', 'site']) on(type + '-range', 'change', () => loadRanking(type));
+  on('limit', 'change', loadRecent);
+  on('search', 'input', renderRecent);
+  on('privacy', 'click', togglePrivacy);
+  on('backup', 'click', doBackup);
+  for (const id of Object.keys(switches)) on(id, 'change', () => toggleSetting(id));
+  bindReports();
+  window.addEventListener('hashchange', navigate);
+  navigate();
   updateClock();
+  setInterval(updateClock, 1000);
+  setInterval(() => {
+    if (!document.hidden) loadLive();
+  }, 5000);
+  function poll() {
+    if (
+      !document.hidden &&
+      (page === 'activity' || (selectedDate === 'today' && ['overview', 'apps'].includes(page)))
+    )
+      refreshPage();
+  }
+  setInterval(poll, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      updateClock();
+      loadLive();
+      poll();
+    }
+  });
 }
-
 document.addEventListener('DOMContentLoaded', init);
 </script>
 </body>

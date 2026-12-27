@@ -160,11 +160,36 @@ def get_timeline(date: str = Query(default="today")):
 def get_categories(date: str = Query(default="today")):
     date = _resolve_date(date)
     start, end = _date_bounds(date)
-    active = _active(activity_timeline(start, end))
+    active = _active(browser_timeline(start, end))
     categories, category_ids = _group_seconds(active, "category")
     sub_categories, _ = _group_seconds(active, "sub_category")
     ordered = sorted(categories.items(), key=lambda x: (-x[1], x[0]))
+    applications: dict[str, Counter[str]] = defaultdict(Counter)
+    scenes: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
+    for item in active:
+        if item.category:
+            applications[item.category][item.process_name] += item.duration_seconds
+            site_context = " · ".join(filter(None, (item.site_name, item.content_type)))
+            scene = (item.project_name or site_context or item.file_type
+                     or item.sub_category or "未识别场景")
+            scenes[item.category][(item.process_name, scene)] += item.duration_seconds
     return {"data": {"date": date, "categories": dict(ordered),
+                     "applications_by_category": {
+                         category: [
+                             {"process_name": process, "total_seconds": seconds}
+                             for process, seconds in sorted(
+                                 applications[category].items(), key=lambda app: (-app[1], app[0])
+                             )
+                         ] for category, _ in ordered
+                     },
+                     "scenes_by_category": {
+                         category: [
+                             {"process_name": process, "scene": scene, "total_seconds": seconds}
+                             for (process, scene), seconds in sorted(
+                                 scenes[category].items(), key=lambda entry: (-entry[1], entry[0])
+                             )
+                         ] for category, _ in ordered
+                     },
                      "sub_categories": dict(sorted(sub_categories.items(), key=lambda x: -x[1])),
                      "details": [{"category": key, "total_seconds": value,
                                   "count": len(category_ids[key])} for key, value in ordered]}}
